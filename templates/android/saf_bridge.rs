@@ -609,6 +609,9 @@ mod saf {
         pub fn track(&self, _id: u64, path: &str) {
             let mut entries = self.entries.lock().unwrap_or_else(|error| error.into_inner());
             if let Some(existing) = entries.get_mut(path) {
+                // Opened again: the fresh copy matches its source, so it is not an edit to push.
+                existing.stamps.insert(path.to_owned(), file_stamp(path));
+                existing.pending.remove(path);
                 for candidate in family(path) {
                     existing.stamps.entry(candidate.clone()).or_insert_with(|| file_stamp(&candidate));
                 }
