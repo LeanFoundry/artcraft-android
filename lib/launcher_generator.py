@@ -6,6 +6,7 @@ JNI bindings, SAF bridges, and Java Activities for ArtCraft applications.
 Extracted from lib/build-common.sh as part of modularization (issue #73).
 """
 
+import os
 from pathlib import Path
 import re
 import shutil
@@ -3413,6 +3414,8 @@ if app == "filmcraft" and filmcraft_new_ctx:
 """
 
 saf = SAF_RECIPES.get(app)
+# Apps whose file picker gets the SharePoint source (see `sharepoint` below).
+CLOUD_APPS = ("deckcraft",)
 
 stem = app[:-len("craft")] if app.endswith("craft") else app
 expected = stem[:1].upper() + stem[1:] + "App"
@@ -4558,6 +4561,43 @@ intent_filter = {intent_filter_value}
 '''
 
     package_name = packagename if packagename else f"com.artcraft.{app}"
+    # SharePoint as a source in the system file picker (templates/android/sharepoint/): MSAL
+    # sign-in plus a DocumentsProvider over Microsoft Graph. Needs the Entra app registration's
+    # IDs; without them the app builds as before.
+    entra_client_id = os.environ.get("ARTCRAFT_ENTRA_CLIENT_ID", "").strip()
+    entra_tenant_id = os.environ.get("ARTCRAFT_ENTRA_TENANT_ID", "").strip()
+    sharepoint = bool(saf) and app in CLOUD_APPS and bool(entra_client_id and entra_tenant_id)
+    if saf and app in CLOUD_APPS and not sharepoint:
+        print(f"SharePoint picker skipped for {app}: set ARTCRAFT_ENTRA_CLIENT_ID and ARTCRAFT_ENTRA_TENANT_ID to include it")
+    sharepoint_android_keys = ""
+    sharepoint_components = ""
+    if sharepoint:
+        sharepoint_android_keys = '''# MSAL; its common library pulls display-mask from Microsoft's Duo SDK feed.
+dependencies = ["com.microsoft.identity.client:msal:8.7.1"]
+maven_repositories = ["https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1"]
+'''
+        sharepoint_components = f'''
+# SharePoint account screen: the picker's sign-in prompt and the App info settings link.
+[[package.metadata.android.application.activity]]
+name = "com.artcraft.sharepoint.SharePointSignInActivity"
+label = "SharePoint account"
+exported = true
+intent_filter = [{{ actions = ["android.intent.action.APPLICATION_PREFERENCES"], categories = ["android.intent.category.DEFAULT"] }}]
+
+# MSAL's sign-in redirect (msauth://<package>/<signature hash>); no path, so any signing key matches.
+[[package.metadata.android.application.activity]]
+name = "com.microsoft.identity.client.BrowserTabActivity"
+exported = true
+intent_filter = [{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "msauth", host = "{package_name}" }}] }}]
+
+[[package.metadata.android.application.provider]]
+name = "com.artcraft.sharepoint.SharePointProvider"
+authorities = "{package_name}.sharepoint"
+exported = true
+grant_uri_permissions = true
+permission = "android.permission.MANAGE_DOCUMENTS"
+intent_filter = [{{ actions = ["android.content.action.DOCUMENTS_PROVIDER"] }}]
+'''
     # Read the app's version from the source workspace manifest so the APK is named photocraft-0.8.0.apk.
     try:
         app_version = ws["workspace"]["package"]["version"]
@@ -4610,7 +4650,7 @@ package = "{package_name}"
 apk_name = "{apk_basename}"
 build_targets = ["aarch64-linux-android"]
 resources = "res"
-{java_sources}
+{java_sources}{sharepoint_android_keys}
 [package.metadata.android.sdk]
 min_sdk_version = 28
 target_sdk_version = {target_sdk}
@@ -4647,7 +4687,7 @@ label = "{title}"
 theme = "@style/Theme.Artcraft"
 icon = "@mipmap/ic_launcher"
 
-{activity_block}'''
+{activity_block}{sharepoint_components}'''
     (staging_dir / "Cargo.toml").write_text(manifest)
 
     if saf:
@@ -4661,6 +4701,16 @@ icon = "@mipmap/ic_launcher"
         java_dir = staging_dir / "java" / Path(*pkg.split("."))
         java_dir.mkdir(parents=True, exist_ok=True)
         (java_dir / f"{saf['activity']}.java").write_text(java_src)
+
+    if sharepoint:
+        sharepoint_dir = staging_dir / "java" / "com" / "artcraft" / "sharepoint"
+        sharepoint_dir.mkdir(parents=True, exist_ok=True)
+        for template in sorted((root / "templates" / "android" / "sharepoint").glob("*.java")):
+            (sharepoint_dir / template.name).write_text(
+                template.read_text()
+                .replace("__ENTRA_CLIENT_ID__", entra_client_id)
+                .replace("__ENTRA_TENANT_ID__", entra_tenant_id)
+            )
 
     imports = []
     # Pull in the shared Android system-font module (written next to our rust source below) so the

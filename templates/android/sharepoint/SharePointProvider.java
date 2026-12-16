@@ -1,0 +1,365 @@
+package com.artcraft.sharepoint;
+
+import android.app.AuthenticationRequiredException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsContract.Document;
+import android.provider.DocumentsContract.Root;
+import android.provider.DocumentsProvider;
+import android.util.Log;
+import android.webkit.MimeTypeMap;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.net.URLEncoder;
+import java.time.Instant;
+
+/**
+ * SharePoint as a source in the system file picker (DocumentsUI), through Microsoft Graph.
+ *
+ * <p>Document IDs: {@code home} (followed sites), {@code site:<siteId>} (its document
+ * libraries), {@code item:<driveId>:<itemId>} (a folder or file), and
+ * {@code new:<driveId>:<parentItemId>:<name>} for a file the picker's Save dialog created that
+ * does not exist on SharePoint until the app's first save commits it.</p>
+ *
+ * <p>Saving does not go through {@link #openDocument} write streams: the app's SAF bridge calls
+ * {@link #call} with method {@code commit}, so the upload runs synchronously and a conflict or
+ * sign-in error reaches the app's save result instead of being lost on stream close.</p>
+ */
+public class SharePointProvider extends DocumentsProvider {
+    private static final String TAG = "SharePointProvider";
+    static final String METHOD_COMMIT = "commit";
+    private static final String HOME = "home";
+    private static final String ITEM_SELECT =
+            "?$select=id,name,size,lastModifiedDateTime,folder,file,eTag";
+
+    private static final String[] ROOT_PROJECTION = {
+            Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
+            Root.COLUMN_DOCUMENT_ID, Root.COLUMN_ICON,
+    };
+    private static final String[] DOCUMENT_PROJECTION = {
+            Document.COLUMN_DOCUMENT_ID, Document.COLUMN_MIME_TYPE, Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS, Document.COLUMN_SIZE,
+    };
+
+    @Override
+    public boolean onCreate() {
+        return true;
+    }
+
+    @Override
+    public Cursor queryRoots(String[] projection) {
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : ROOT_PROJECTION);
+        Context c = getContext();
+        result.newRow()
+                .add(Root.COLUMN_ROOT_ID, "sharepoint")
+                .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_SEARCH
+                        | Root.FLAG_SUPPORTS_RECENTS)
+                .add(Root.COLUMN_TITLE, "SharePoint")
+                .add(Root.COLUMN_SUMMARY, prefs().getString("username", null))
+                .add(Root.COLUMN_DOCUMENT_ID, HOME)
+                .add(Root.COLUMN_ICON, c.getApplicationInfo().icon);
+        return result;
+    }
+
+    @Override
+    public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        if (HOME.equals(documentId)) {
+            addDir(result, HOME, "SharePoint", 0);
+            return result;
+        }
+        String[] parts = documentId.split(":", 4);
+        if (parts[0].equals("new")) {
+            String created = prefs().getString("created:" + documentId, null);
+            if (created == null) {
+                result.newRow()
+                        .add(Document.COLUMN_DOCUMENT_ID, documentId)
+                        .add(Document.COLUMN_MIME_TYPE, mimeFor(parts[3]))
+                        .add(Document.COLUMN_DISPLAY_NAME, parts[3])
+                        .add(Document.COLUMN_SIZE, 0)
+                        .add(Document.COLUMN_FLAGS, Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_RENAME);
+                return result;
+            }
+            parts = created.split(":", 3);
+        }
+        SharePointGraph graph = graph();
+        try {
+            if (parts[0].equals("site")) {
+                JSONObject site = graph.get("/sites/" + parts[1] + "?$select=id,displayName");
+                addDir(result, documentId, site.optString("displayName"), 0);
+            } else if (parts[0].equals("item")) {
+                JSONObject item = graph.get("/drives/" + parts[1] + "/items/" + parts[2] + ITEM_SELECT);
+                addItem(result, documentId, parts[1], item);
+            } else {
+                throw new FileNotFoundException("Unknown document " + documentId);
+            }
+        } catch (FileNotFoundException e) {
+            throw e;
+        } catch (Exception e) {
+            throw notFound(e);
+        }
+        return result;
+    }
+
+    @Override
+    public Cursor queryChildDocuments(String parentDocumentId, String[] projection, String sortOrder)
+            throws FileNotFoundException {
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        SharePointGraph graph = graph();
+        try {
+            if (HOME.equals(parentDocumentId)) {
+                for (JSONObject site : graph.list("/me/followedSites?$select=id,displayName")) {
+                    addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
+                }
+            } else if (parentDocumentId.startsWith("site:")) {
+                String site = parentDocumentId.substring(5);
+                for (JSONObject drive : graph.list("/sites/" + site + "/drives?$select=id,name")) {
+                    addDir(result, "item:" + drive.optString("id") + ":root", drive.optString("name"), 0);
+                }
+            } else if (parentDocumentId.startsWith("item:")) {
+                String[] parts = parentDocumentId.split(":", 3);
+                for (JSONObject item : graph.list("/drives/" + parts[1] + "/items/" + parts[2]
+                        + "/children" + ITEM_SELECT + "&$top=200")) {
+                    addItem(result, "item:" + parts[1] + ":" + item.optString("id"), parts[1], item);
+                }
+            }
+        } catch (Exception e) {
+            throw notFound(e);
+        }
+        return result;
+    }
+
+    /** Root search finds sites by name, including sites the user does not follow. */
+    @Override
+    public Cursor querySearchDocuments(String rootId, String query, String[] projection)
+            throws FileNotFoundException {
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        try {
+            for (JSONObject site : graph().list("/sites?search=" + URLEncoder.encode(query, "UTF-8")
+                    + "&$select=id,displayName")) {
+                addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
+            }
+        } catch (Exception e) {
+            throw notFound(e);
+        }
+        return result;
+    }
+
+    /** The user's recent files; empty when signed out, so the picker's Recents view stays usable. */
+    @Override
+    public Cursor queryRecentDocuments(String rootId, String[] projection) {
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        try {
+            if (SharePointAuth.account(getContext()) == null) return result;
+            for (JSONObject entry : graph().list("/me/drive/recent")) {
+                JSONObject item = entry.optJSONObject("remoteItem");
+                if (item == null) item = entry;
+                JSONObject parent = item.optJSONObject("parentReference");
+                if (item.has("folder") || parent == null) continue;
+                String drive = parent.optString("driveId");
+                addItem(result, "item:" + drive + ":" + item.optString("id"), drive, item);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Recent SharePoint files unavailable", e);
+        }
+        return result;
+    }
+
+    @Override
+    public String createDocument(String parentDocumentId, String mimeType, String displayName)
+            throws FileNotFoundException {
+        if (!parentDocumentId.startsWith("item:")) {
+            throw new FileNotFoundException("Choose a folder inside a document library");
+        }
+        String[] parts = parentDocumentId.split(":", 3);
+        String stem = displayName, extension = "";
+        int dot = displayName.lastIndexOf('.');
+        if (dot > 0) { stem = displayName.substring(0, dot); extension = displayName.substring(dot); }
+        SharePointGraph graph = graph();
+        for (int attempt = 1; attempt <= 100; attempt++) {
+            String name = attempt == 1 ? displayName : stem + " (" + attempt + ")" + extension;
+            try {
+                graph.get("/drives/" + parts[1] + "/items/" + parts[2] + ":/" + encodePath(name) + ":?$select=id");
+            } catch (SharePointGraph.GraphException e) {
+                if (e.status == 404) return "new:" + parts[1] + ":" + parts[2] + ":" + name;
+                throw notFound(e);
+            } catch (Exception e) {
+                throw notFound(e);
+            }
+        }
+        throw new FileNotFoundException("No free name for " + displayName);
+    }
+
+    /** Only a not-yet-uploaded document can be renamed (the app fixes its extension after Save). */
+    @Override
+    public String renameDocument(String documentId, String displayName) throws FileNotFoundException {
+        String[] parts = documentId.split(":", 4);
+        if (!parts[0].equals("new") || prefs().contains("created:" + documentId)) {
+            throw new UnsupportedOperationException("Rename is not supported for SharePoint files");
+        }
+        return "new:" + parts[1] + ":" + parts[2] + ":" + displayName;
+    }
+
+    @Override
+    public ParcelFileDescriptor openDocument(String documentId, String mode, CancellationSignal signal)
+            throws FileNotFoundException {
+        String[] parts = documentId.split(":", 4);
+        if (parts[0].equals("new") && !prefs().contains("created:" + documentId)) {
+            // Nothing on SharePoint yet: an empty scratch file stands in until the first commit.
+            File scratch = new File(cacheDir(), "new-" + Integer.toHexString(documentId.hashCode()));
+            return ParcelFileDescriptor.open(scratch, ParcelFileDescriptor.parseMode(mode));
+        }
+        if (!"r".equals(mode)) {
+            throw new FileNotFoundException("SharePoint files are saved through the app's commit, not write streams");
+        }
+        String itemKey = resolve(documentId);
+        String[] item = itemKey.split(":", 3);
+        try {
+            JSONObject meta = graph().get("/drives/" + item[1] + "/items/" + item[2]
+                    + "?$select=id,eTag,@microsoft.graph.downloadUrl");
+            File dest = new File(cacheDir(), item[1].hashCode() + "-" + item[2]);
+            SharePointGraph.download(meta.optString("@microsoft.graph.downloadUrl"), dest);
+            prefs().edit().putString("etag:" + itemKey, meta.optString("eTag")).apply();
+            return ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
+        } catch (Exception e) {
+            throw notFound(e);
+        }
+    }
+
+    /**
+     * {@code commit}: upload the file at {@code arg} to the document whose URI is in extra
+     * {@code uri}. Returns {@code result}: {@code OK} or {@code ERROR: <message>}, the SAF
+     * bridge's commit contract.
+     */
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        if (!METHOD_COMMIT.equals(method)) return super.call(method, arg, extras);
+        // ContentProvider.call skips the provider's permission; only this app may upload its files.
+        if (Binder.getCallingUid() != Process.myUid()) throw new SecurityException("commit is internal");
+        Bundle reply = new Bundle();
+        reply.putString("result", commit(DocumentsContract.getDocumentId(Uri.parse(extras.getString("uri"))), new File(arg)));
+        return reply;
+    }
+
+    private String commit(String documentId, File src) {
+        String[] parts = documentId.split(":", 4);
+        try {
+            SharePointGraph graph = new SharePointGraph(SharePointAuth.token(getContext()));
+            String created = prefs().getString("created:" + documentId, null);
+            JSONObject item;
+            String itemKey;
+            if (parts[0].equals("new") && created == null) {
+                String path = "/drives/" + parts[1] + "/items/" + parts[2] + ":/" + encodePath(parts[3]) + ":";
+                item = graph.upload(path, src, null, true);
+                itemKey = "item:" + parts[1] + ":" + item.optString("id");
+                prefs().edit().putString("created:" + documentId, itemKey).apply();
+                Uri parent = DocumentsContract.buildDocumentUri(
+                        SharePointAuth.authority(getContext()), "item:" + parts[1] + ":" + parts[2]);
+                getContext().getContentResolver().notifyChange(parent, null);
+            } else {
+                itemKey = created != null ? created : documentId;
+                String[] key = itemKey.split(":", 3);
+                String etag = prefs().getString("etag:" + itemKey, null);
+                item = graph.upload("/drives/" + key[1] + "/items/" + key[2], src, etag, false);
+            }
+            prefs().edit().putString("etag:" + itemKey, item.optString("eTag")).apply();
+            Log.i(TAG, "Uploaded " + src.length() + " bytes to " + itemKey);
+            return "OK";
+        } catch (AuthenticationRequiredException e) {
+            getContext().startActivity(new Intent(getContext(), SharePointSignInActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "ERROR: Sign in to SharePoint, then save again";
+        } catch (SharePointGraph.GraphException e) {
+            Log.e(TAG, "SharePoint upload failed", e);
+            if (e.status == 412) {
+                return "ERROR: The file changed on SharePoint since you opened it. Save under a new name to keep your edits";
+            }
+            if (e.status == 409) return "ERROR: A file with this name already exists on SharePoint";
+            return "ERROR: SharePoint upload failed: " + e.getMessage();
+        } catch (Exception e) {
+            Log.e(TAG, "SharePoint upload failed", e);
+            return "ERROR: SharePoint upload failed: " + e.getMessage();
+        }
+    }
+
+    /** {@code item:} key of a document, following a committed {@code new:} ID to its item. */
+    private String resolve(String documentId) throws FileNotFoundException {
+        if (documentId.startsWith("item:")) return documentId;
+        String created = prefs().getString("created:" + documentId, null);
+        if (created == null) throw new FileNotFoundException("Unknown document " + documentId);
+        return created;
+    }
+
+    private SharePointGraph graph() throws FileNotFoundException {
+        try {
+            return new SharePointGraph(SharePointAuth.token(getContext()));
+        } catch (Exception e) {
+            throw notFound(e);
+        }
+    }
+
+    private static void addDir(MatrixCursor result, String id, String name, int flags) {
+        result.newRow()
+                .add(Document.COLUMN_DOCUMENT_ID, id)
+                .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
+                .add(Document.COLUMN_DISPLAY_NAME, name)
+                .add(Document.COLUMN_FLAGS, flags);
+    }
+
+    private static void addItem(MatrixCursor result, String id, String drive, JSONObject item) {
+        String name = item.optString("name");
+        boolean folder = item.has("folder");
+        long modified = 0;
+        try {
+            modified = Instant.parse(item.optString("lastModifiedDateTime")).toEpochMilli();
+        } catch (Exception ignored) { }
+        result.newRow()
+                .add(Document.COLUMN_DOCUMENT_ID, id)
+                .add(Document.COLUMN_MIME_TYPE, folder ? Document.MIME_TYPE_DIR : mimeFor(name))
+                .add(Document.COLUMN_DISPLAY_NAME, name)
+                .add(Document.COLUMN_SIZE, folder ? null : item.optLong("size"))
+                .add(Document.COLUMN_LAST_MODIFIED, modified == 0 ? null : modified)
+                .add(Document.COLUMN_FLAGS, folder ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE);
+    }
+
+    private static String mimeFor(String name) {
+        int dot = name.lastIndexOf('.');
+        String type = dot < 0 ? null
+                : MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase());
+        return type != null ? type : "application/octet-stream";
+    }
+
+    private static String encodePath(String name) throws java.io.UnsupportedEncodingException {
+        return URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+    }
+
+    private static FileNotFoundException notFound(Exception e) {
+        if (e instanceof AuthenticationRequiredException) throw (AuthenticationRequiredException) e;
+        FileNotFoundException wrapped = new FileNotFoundException(e.getMessage());
+        wrapped.initCause(e);
+        return wrapped;
+    }
+
+    private File cacheDir() {
+        File dir = new File(getContext().getCacheDir(), "sharepoint");
+        dir.mkdirs();
+        return dir;
+    }
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE);
+    }
+}

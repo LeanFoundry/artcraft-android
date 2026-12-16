@@ -1773,6 +1773,14 @@ public final class __CLASS__ extends NativeActivity {
             if (!srcFile.isFile()) {
                 return "ERROR: Staged file does not exist: " + path;
             }
+            // The app's own SharePoint provider (cloud builds only) uploads synchronously, so a
+            // conflict or sign-in error becomes this save's result instead of vanishing on close.
+            if ((getPackageName() + ".sharepoint").equals(uri.getAuthority())) {
+                Bundle extras = new Bundle();
+                extras.putString("uri", uri.toString());
+                Bundle reply = getContentResolver().call(uri, "commit", path, extras);
+                return reply == null ? "ERROR: SharePoint did not answer" : reply.getString("result");
+            }
             // Open and verify the staged source before opening/truncating the destination URI
             // so a missing or unreadable source can never wipe a saved document to 0 B.
             try (InputStream in = new FileInputStream(srcFile)) {
