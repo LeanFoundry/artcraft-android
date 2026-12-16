@@ -190,6 +190,8 @@ public class SharePointSignInActivity extends Activity {
         signOut.setEnabled(false);
         background(() -> {
             SharePointAuth.app(this).signOut();
+            // The old account's files must not stay readable on the device.
+            SharePointProvider.cleanCopies(this, true);
             // Saved eTags and created-file mappings belong to the old account.
             prefs().edit().clear().apply();
             SharePointAuth.notifyRootsChanged(this);

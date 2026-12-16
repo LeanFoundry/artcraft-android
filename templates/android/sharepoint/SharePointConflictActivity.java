@@ -26,6 +26,9 @@ import java.io.File;
 public class SharePointConflictActivity extends Activity {
     static final String EXTRA_ITEM = "item";
     static final String EXTRA_FILE = "file";
+    /** The app's working copy and its modified time when the save was refused. */
+    static final String EXTRA_COPY = "copy";
+    static final String EXTRA_COPY_STAMP = "copyStamp";
     private static final String TAG = "SharePointConflict";
 
     private TextView status;
@@ -93,6 +96,8 @@ public class SharePointConflictActivity extends Activity {
                         .upload("/drives/" + key[1] + "/items/" + key[2], pending, null, false);
                 getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE).edit()
                         .putString("etag:" + itemKey, item.optString("eTag")).apply();
+                SharePointProvider.recordCopy(this, new File(getIntent().getStringExtra(EXTRA_COPY)),
+                        getIntent().getLongExtra(EXTRA_COPY_STAMP, 0));
                 Log.i(TAG, "Overwrote " + itemKey + " with " + pending.length() + " bytes");
                 runOnUiThread(() -> {
                     status.setText("Saved. Your version replaced the one on SharePoint.");

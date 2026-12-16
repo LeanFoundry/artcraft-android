@@ -45,6 +45,10 @@ import java.util.List;
 public class SharePointProvider extends DocumentsProvider {
     private static final String TAG = "SharePointProvider";
     static final String METHOD_COMMIT = "commit";
+    /** {@code staged}: the app copied a SharePoint file to the path in {@code arg}. */
+    static final String METHOD_STAGED = "staged";
+    /** Working copies untouched since their last download or upload are deleted after this. */
+    private static final long KEEP_COPIES_MS = 7L * 24 * 60 * 60 * 1000;
     private static final String HOME = "home";
     private static final String ITEM_SELECT =
             "?$select=id,name,size,lastModifiedDateTime,folder,file,eTag";
@@ -68,6 +72,7 @@ public class SharePointProvider extends DocumentsProvider {
                 .setIntent(new Intent(Intent.ACTION_VIEW).setClass(context, SharePointSignInActivity.class))
                 .build();
         context.getSystemService(ShortcutManager.class).setDynamicShortcuts(List.of(account));
+        new Thread(() -> cleanCopies(context, false), "sharepoint-clean").start();
         return true;
     }
 
@@ -279,9 +284,13 @@ public class SharePointProvider extends DocumentsProvider {
      */
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        if (!METHOD_COMMIT.equals(method)) return super.call(method, arg, extras);
+        if (!METHOD_COMMIT.equals(method) && !METHOD_STAGED.equals(method)) return super.call(method, arg, extras);
         // ContentProvider.call skips the provider's permission; only this app may upload its files.
-        if (Binder.getCallingUid() != Process.myUid()) throw new SecurityException("commit is internal");
+        if (Binder.getCallingUid() != Process.myUid()) throw new SecurityException(method + " is internal");
+        if (METHOD_STAGED.equals(method)) {
+            recordCopy(getContext(), new File(arg), new File(arg).lastModified());
+            return null;
+        }
         Bundle reply = new Bundle();
         reply.putString("result", commit(DocumentsContract.getDocumentId(Uri.parse(extras.getString("uri"))), new File(arg)));
         return reply;
@@ -290,6 +299,7 @@ public class SharePointProvider extends DocumentsProvider {
     private String commit(String documentId, File src) {
         String[] parts = documentId.split(":", 4);
         String itemKey = documentId;
+        long stamp = src.lastModified(); // before the upload, so a write during it stays unsynced
         try {
             SharePointGraph graph = new SharePointGraph(SharePointAuth.token(getContext()));
             String created = prefs().getString("created:" + documentId, null);
@@ -309,6 +319,7 @@ public class SharePointProvider extends DocumentsProvider {
                 item = graph.upload("/drives/" + key[1] + "/items/" + key[2], src, etag, false);
             }
             prefs().edit().putString("etag:" + itemKey, item.optString("eTag")).apply();
+            recordCopy(getContext(), src, stamp);
             Log.i(TAG, "Uploaded " + src.length() + " bytes to " + itemKey);
             return "OK";
         } catch (AuthenticationRequiredException e) {
@@ -343,7 +354,42 @@ public class SharePointProvider extends DocumentsProvider {
         getContext().startActivity(new Intent(getContext(), SharePointConflictActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(SharePointConflictActivity.EXTRA_ITEM, itemKey)
-                .putExtra(SharePointConflictActivity.EXTRA_FILE, pending.getPath()));
+                .putExtra(SharePointConflictActivity.EXTRA_FILE, pending.getPath())
+                .putExtra(SharePointConflictActivity.EXTRA_COPY, src.getPath())
+                .putExtra(SharePointConflictActivity.EXTRA_COPY_STAMP, src.lastModified()));
+    }
+
+    /** Remember that working copy {@code copy} matched SharePoint when it was last modified at {@code stamp}. */
+    static void recordCopy(Context context, File copy, long stamp) {
+        context.getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE).edit()
+                .putLong("copy:" + copy.getPath(), stamp).apply();
+    }
+
+    /**
+     * Delete the app's copies of SharePoint files: every one when {@code all} (sign-out),
+     * otherwise only working copies and downloads untouched for {@link #KEEP_COPIES_MS} whose
+     * working copy still matches SharePoint, so an unsaved or refused save is never lost.
+     */
+    static void cleanCopies(Context context, boolean all) {
+        SharedPreferences prefs = context.getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor edit = prefs.edit();
+        long old = System.currentTimeMillis() - KEEP_COPIES_MS;
+        for (java.util.Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            if (!entry.getKey().startsWith("copy:")) continue;
+            File copy = new File(entry.getKey().substring("copy:".length()));
+            long modified = copy.lastModified();
+            boolean synced = entry.getValue() instanceof Long && (Long) entry.getValue() == modified;
+            if (!copy.exists() || all || (synced && modified < old)) {
+                if (copy.delete()) Log.i(TAG, "Deleted the SharePoint copy " + copy);
+                edit.remove(entry.getKey());
+            }
+        }
+        edit.apply();
+        File[] cached = new File(context.getCacheDir(), "sharepoint").listFiles();
+        if (cached == null) return;
+        for (File file : cached) {
+            if (all || file.lastModified() < old) file.delete();
+        }
     }
 
     /** {@code item:} key of a document, following a committed {@code new:} ID to its item. */

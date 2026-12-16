@@ -2080,6 +2080,10 @@ public final class __CLASS__ extends NativeActivity {
         if (saveTarget) edit.putBoolean(SAVE_TARGET_MARKER + path.getAbsolutePath(), true);
         else edit.remove(SAVE_TARGET_MARKER + path.getAbsolutePath());
         edit.commit();
+        // The app's SharePoint provider (cloud builds only) tracks its working copies for cleanup.
+        if ((getPackageName() + ".sharepoint").equals(uri.getAuthority())) {
+            getContentResolver().call(uri, "staged", path.getAbsolutePath(), null);
+        }
     }
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {
