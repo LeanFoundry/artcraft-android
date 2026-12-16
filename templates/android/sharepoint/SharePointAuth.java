@@ -12,6 +12,7 @@ import android.util.Base64;
 
 import com.microsoft.identity.client.AcquireTokenSilentParameters;
 import com.microsoft.identity.client.IAccount;
+import com.microsoft.identity.client.IAuthenticationResult;
 import com.microsoft.identity.client.ISingleAccountPublicClientApplication;
 import com.microsoft.identity.client.PublicClientApplication;
 import com.microsoft.identity.client.exception.MsalUiRequiredException;
@@ -95,10 +96,33 @@ public final class SharePointAuth {
                     .fromAuthority("https://login.microsoftonline.com/" + TENANT_ID)
                     .withScopes(SCOPES)
                     .build();
-            return app(context).acquireTokenSilent(params).getAccessToken();
+            IAuthenticationResult result = app(context).acquireTokenSilent(params);
+            // Refresh the root's account line (older builds saved MSAL's placeholder name).
+            String name = username(result.getAccount());
+            android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (!name.equals(prefs.getString("username", null))) {
+                prefs.edit().putString("username", name).apply();
+                notifyRootsChanged(context);
+            }
+            return result.getAccessToken();
         } catch (MsalUiRequiredException e) {
             throw signInRequired(context, "Sign in to SharePoint again");
         }
+    }
+
+    /**
+     * The account's sign-in name. MSAL's getUsername() returns a placeholder ("Missing from the
+     * token response") when the ID token has no preferred_username claim.
+     */
+    static String username(IAccount account) {
+        java.util.Map<String, ?> claims = account.getClaims();
+        if (claims != null) {
+            for (String key : new String[] {"preferred_username", "upn", "email", "name"}) {
+                Object value = claims.get(key);
+                if (value instanceof String && !((String) value).isEmpty()) return (String) value;
+            }
+        }
+        return account.getUsername();
     }
 
     static AuthenticationRequiredException signInRequired(Context context, String message) {

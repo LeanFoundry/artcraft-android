@@ -57,7 +57,7 @@ public class SharePointSignInActivity extends Activity {
         signOut.setEnabled(false);
         background(() -> {
             IAccount account = SharePointAuth.account(this);
-            runOnUiThread(() -> show(account == null ? null : account.getUsername()));
+            runOnUiThread(() -> show(account == null ? null : SharePointAuth.username(account)));
         });
     }
 
@@ -75,7 +75,7 @@ public class SharePointSignInActivity extends Activity {
                 .withCallback(new AuthenticationCallback() {
                     @Override
                     public void onSuccess(IAuthenticationResult result) {
-                        String username = result.getAccount().getUsername();
+                        String username = SharePointAuth.username(result.getAccount());
                         prefs().edit().putString("username", username).apply();
                         SharePointAuth.notifyRootsChanged(SharePointSignInActivity.this);
                         setResult(RESULT_OK);
