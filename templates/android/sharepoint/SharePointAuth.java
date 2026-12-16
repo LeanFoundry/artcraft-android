@@ -92,7 +92,7 @@ public final class SharePointAuth {
         try {
             AcquireTokenSilentParameters params = new AcquireTokenSilentParameters.Builder()
                     .forAccount(account)
-                    .fromAuthority(account.getAuthority())
+                    .fromAuthority("https://login.microsoftonline.com/" + TENANT_ID)
                     .withScopes(SCOPES)
                     .build();
             return app(context).acquireTokenSilent(params).getAccessToken();
