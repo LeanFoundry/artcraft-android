@@ -1,7 +1,10 @@
 package com.artcraft.sharepoint;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -22,6 +25,7 @@ public class SharePointSignInActivity extends Activity {
     private TextView status;
     private Button signIn;
     private Button signOut;
+    private Button openLink;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,11 +47,15 @@ public class SharePointSignInActivity extends Activity {
         signOut = new Button(this);
         signOut.setText("Sign out");
         signOut.setOnClickListener(v -> signOut());
+        openLink = new Button(this);
+        openLink.setText("Open copied link");
+        openLink.setOnClickListener(v -> openCopiedLink());
         ViewGroup.LayoutParams wrap = new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         layout.addView(status);
         layout.addView(signIn, wrap);
         layout.addView(signOut, wrap);
+        layout.addView(openLink, wrap);
         setContentView(root);
         refresh();
     }
@@ -55,6 +63,7 @@ public class SharePointSignInActivity extends Activity {
     private void refresh() {
         signIn.setEnabled(false);
         signOut.setEnabled(false);
+        openLink.setEnabled(false);
         background(() -> {
             IAccount account = SharePointAuth.account(this);
             runOnUiThread(() -> show(account == null ? null : SharePointAuth.username(account)));
@@ -65,6 +74,20 @@ public class SharePointSignInActivity extends Activity {
         status.setText(username == null ? "Not signed in to SharePoint." : "Signed in as " + username);
         signIn.setEnabled(username == null);
         signOut.setEnabled(username != null);
+        openLink.setEnabled(username != null);
+    }
+
+    /** Open the SharePoint file link on the clipboard (copied from a browser, Teams or mail). */
+    private void openCopiedLink() {
+        ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+        CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
+        if (text == null || SharePointLinkActivity.linkFrom(text.toString()) == null) {
+            status.setText("Copy a SharePoint file link first.");
+            return;
+        }
+        startActivity(new Intent(this, SharePointLinkActivity.class)
+                .setAction(Intent.ACTION_SEND)
+                .putExtra(Intent.EXTRA_TEXT, text.toString()));
     }
 
     private void signIn() {

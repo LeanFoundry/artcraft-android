@@ -291,13 +291,16 @@ class TestLauncherGenerator(unittest.TestCase):
                 redirect = next(a for a in activities if a["name"].endswith("BrowserTabActivity"))
                 self.assertEqual(redirect["intent_filter"][0]["data"],
                                  [{"scheme": "msauth", "host": "com.artcraft.deckcraft"}])
+                link = next(a for a in activities if a["name"].endswith("SharePointLinkActivity"))
+                self.assertEqual([f["data"] for f in link["intent_filter"]],
+                                 [[{"mime_type": "text/plain"}], [{"scheme": "ms-powerpoint"}]])
                 auth = (sharepoint_dir / "SharePointAuth.java").read_text()
                 self.assertIn(ids["ARTCRAFT_ENTRA_CLIENT_ID"], auth)
                 self.assertIn(ids["ARTCRAFT_ENTRA_TENANT_ID"], auth)
                 self.assertEqual(
                     sorted(f.name for f in sharepoint_dir.glob("*.java")),
-                    ["SharePointAuth.java", "SharePointGraph.java", "SharePointProvider.java",
-                     "SharePointSignInActivity.java"],
+                    ["SharePointAuth.java", "SharePointGraph.java", "SharePointLinkActivity.java",
+                     "SharePointProvider.java", "SharePointSignInActivity.java"],
                 )
 
 if __name__ == "__main__":
