@@ -27,7 +27,8 @@ public class SharePointLinkActivity extends Activity {
     private static final String TAG = "SharePointLink";
     private static final int SIGN_IN = 1;
     // Office URI schemes put the file URL after "|u|"; further arguments follow another "|".
-    private static final Pattern LINK = Pattern.compile("https://[^\\s|]+");
+    // Office's ms-powerpoint: links end the URL at "|", which desktop pages send encoded as %7C.
+    private static final Pattern LINK = Pattern.compile("https://(?:(?!%7[Cc])[^\\s|])+");
 
     private TextView status;
     private String link;
