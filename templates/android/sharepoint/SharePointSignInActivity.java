@@ -30,7 +30,10 @@ public class SharePointSignInActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(pad, pad, pad, pad);
-        layout.setFitsSystemWindows(true);
+        // The system-bar insets go on a wrapper: fitsSystemWindows replaces a view's own padding.
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setFitsSystemWindows(true);
+        root.addView(layout);
         status = new TextView(this);
         status.setTextSize(18);
         status.setText("Checking SharePoint account…");
@@ -45,7 +48,7 @@ public class SharePointSignInActivity extends Activity {
         layout.addView(status);
         layout.addView(signIn, wrap);
         layout.addView(signOut, wrap);
-        setContentView(layout);
+        setContentView(root);
         refresh();
     }
 
