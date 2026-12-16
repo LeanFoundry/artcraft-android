@@ -345,7 +345,14 @@ public class SharePointProvider extends DocumentsProvider {
     /** Keep the refused save and let the user replace the SharePoint version with it. */
     private void offerOverwrite(String itemKey, File src) {
         // Once per opened copy: an app's AutoSave would otherwise reopen the offer on every save.
-        if (prefs().getBoolean("offered:" + itemKey, false)) return;
+        // Later refusals still say so: an app that saves through the file watcher can't show it.
+        if (prefs().getBoolean("offered:" + itemKey, false)) {
+            Context context = getContext();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(context,
+                    "Not saved: the file changed on SharePoint. Reopen it, or Save As to keep yours.",
+                    android.widget.Toast.LENGTH_LONG).show());
+            return;
+        }
         prefs().edit().putBoolean("offered:" + itemKey, true).apply();
         File pending = new File(cacheDir(), "conflict-" + itemKey.hashCode());
         try (java.io.InputStream in = new java.io.FileInputStream(src);
