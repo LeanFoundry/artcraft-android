@@ -310,7 +310,8 @@ public class SharePointProvider extends DocumentsProvider {
             Log.e(TAG, "SharePoint upload failed", e);
             if (e.status == 412) {
                 offerOverwrite(itemKey, src);
-                return "ERROR: The file changed on SharePoint since you opened it. Overwrite it, or save under a new name to keep both";
+                // REFUSED, not ERROR: retrying can't help, and each retry would reopen the offer.
+                return "REFUSED: The file changed on SharePoint since you opened it. Overwrite it, or save under a new name to keep both";
             }
             if (e.status == 409) return "ERROR: A file with this name already exists on SharePoint";
             return "ERROR: SharePoint upload failed: " + e.getMessage();

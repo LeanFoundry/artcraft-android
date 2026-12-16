@@ -373,7 +373,8 @@ mod saf {
         }
 
         /// Returns `NONE` for ordinary private paths, `OK` after committing a selected SAF
-        /// destination, or `ERROR:<message>` if the Android provider refused the write.
+        /// destination, `ERROR:<message>` if the Android provider failed the write (worth
+        /// retrying), or `REFUSED:<message>` if it refused this version for good (a conflict).
         pub fn commit(&self, path: &str) -> Result<String, String> {
             self.vm
                 .attach_current_thread(|env| -> jni::errors::Result<String> {
@@ -680,6 +681,12 @@ mod saf {
                     }
                     match bridge.commit(&candidate) {
                         Ok(status) if status == "NONE" || status == "OK" => {
+                            tracked.stamps.insert(candidate.clone(), stamp);
+                            tracked.pending.remove(&candidate);
+                        }
+                        Ok(status) if status.starts_with("REFUSED:") => {
+                            // The provider already told the user; only a later edit is pushed again.
+                            log::error!("Could not save {candidate}: {status}");
                             tracked.stamps.insert(candidate.clone(), stamp);
                             tracked.pending.remove(&candidate);
                         }
