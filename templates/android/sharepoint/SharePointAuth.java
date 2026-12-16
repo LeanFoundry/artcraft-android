@@ -100,7 +100,7 @@ public final class SharePointAuth {
             // Refresh the root's account line (older builds saved MSAL's placeholder name).
             String name = username(result.getAccount());
             android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            if (!name.equals(prefs.getString("username", null))) {
+            if (!java.util.Objects.equals(name, prefs.getString("username", null))) {
                 prefs.edit().putString("username", name).apply();
                 notifyRootsChanged(context);
             }
@@ -111,8 +111,8 @@ public final class SharePointAuth {
     }
 
     /**
-     * The account's sign-in name. MSAL's getUsername() returns a placeholder ("Missing from the
-     * token response") when the ID token has no preferred_username claim.
+     * The account's sign-in name, or null. MSAL's getUsername() returns a placeholder ("Missing
+     * from the token response") when the ID token has no preferred_username claim.
      */
     static String username(IAccount account) {
         java.util.Map<String, ?> claims = account.getClaims();
@@ -122,7 +122,8 @@ public final class SharePointAuth {
                 if (value instanceof String && !((String) value).isEmpty()) return (String) value;
             }
         }
-        return account.getUsername();
+        String name = account.getUsername();
+        return "Missing from the token response".equals(name) ? null : name;
     }
 
     static AuthenticationRequiredException signInRequired(Context context, String message) {

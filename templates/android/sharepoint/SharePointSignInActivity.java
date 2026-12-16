@@ -66,15 +66,16 @@ public class SharePointSignInActivity extends Activity {
         openLink.setEnabled(false);
         background(() -> {
             IAccount account = SharePointAuth.account(this);
-            runOnUiThread(() -> show(account == null ? null : SharePointAuth.username(account)));
+            runOnUiThread(() -> show(account != null, account == null ? null : SharePointAuth.username(account)));
         });
     }
 
-    private void show(String username) {
-        status.setText(username == null ? "Not signed in to SharePoint." : "Signed in as " + username);
-        signIn.setEnabled(username == null);
-        signOut.setEnabled(username != null);
-        openLink.setEnabled(username != null);
+    private void show(boolean signedIn, String username) {
+        status.setText(!signedIn ? "Not signed in to SharePoint."
+                : username == null ? "Signed in to SharePoint." : "Signed in as " + username);
+        signIn.setEnabled(!signedIn);
+        signOut.setEnabled(signedIn);
+        openLink.setEnabled(signedIn);
     }
 
     /** Open the SharePoint file link on the clipboard (copied from a browser, Teams or mail). */
@@ -128,7 +129,7 @@ public class SharePointSignInActivity extends Activity {
             // Saved eTags and created-file mappings belong to the old account.
             prefs().edit().clear().apply();
             SharePointAuth.notifyRootsChanged(this);
-            runOnUiThread(() -> show(null));
+            runOnUiThread(() -> show(false, null));
         });
     }
 
