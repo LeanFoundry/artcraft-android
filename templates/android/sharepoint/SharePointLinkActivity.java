@@ -61,10 +61,11 @@ public class SharePointLinkActivity extends Activity {
         root.addView(layout);
         setContentView(root);
         Intent intent = getIntent();
-        String text = Intent.ACTION_SEND.equals(intent.getAction())
-                ? intent.getStringExtra(Intent.EXTRA_TEXT) : intent.getDataString();
+        boolean shared = Intent.ACTION_SEND.equals(intent.getAction());
+        String text = shared ? intent.getStringExtra(Intent.EXTRA_TEXT) : intent.getDataString();
         received = intent.getAction() + " " + text;
-        link = linkFrom(text);
+        // Office links (ms-powerpoint:) can carry the file URL with its spaces unencoded.
+        link = linkFrom(shared || text == null ? text : text.replace(" ", "%20"));
         if (link == null) {
             showError("No SharePoint link found in what was shared.", null);
         } else {
