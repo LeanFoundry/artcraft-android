@@ -299,7 +299,7 @@ class TestLauncherGenerator(unittest.TestCase):
                 self.assertIn(ids["ARTCRAFT_ENTRA_TENANT_ID"], auth)
                 self.assertEqual(
                     sorted(f.name for f in sharepoint_dir.glob("*.java")),
-                    ["SharePointAuth.java", "SharePointGraph.java", "SharePointLinkActivity.java",
+                    ["SharePointAuth.java", "SharePointConflictActivity.java", "SharePointGraph.java", "SharePointLinkActivity.java",
                      "SharePointProvider.java", "SharePointSignInActivity.java"],
                 )
 

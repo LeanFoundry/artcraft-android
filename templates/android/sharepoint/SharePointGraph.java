@@ -180,7 +180,7 @@ final class SharePointGraph {
         throw new GraphException(status, message);
     }
 
-    private static void copy(InputStream in, OutputStream out) throws IOException {
+    static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] buffer = new byte[64 * 1024];
         int count;
         while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);

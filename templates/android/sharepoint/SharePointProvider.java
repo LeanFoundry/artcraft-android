@@ -280,11 +280,11 @@ public class SharePointProvider extends DocumentsProvider {
 
     private String commit(String documentId, File src) {
         String[] parts = documentId.split(":", 4);
+        String itemKey = documentId;
         try {
             SharePointGraph graph = new SharePointGraph(SharePointAuth.token(getContext()));
             String created = prefs().getString("created:" + documentId, null);
             JSONObject item;
-            String itemKey;
             if (parts[0].equals("new") && created == null) {
                 String path = "/drives/" + parts[1] + "/items/" + parts[2] + ":/" + encodePath(parts[3]) + ":";
                 item = graph.upload(path, src, null, true);
@@ -309,7 +309,8 @@ public class SharePointProvider extends DocumentsProvider {
         } catch (SharePointGraph.GraphException e) {
             Log.e(TAG, "SharePoint upload failed", e);
             if (e.status == 412) {
-                return "ERROR: The file changed on SharePoint since you opened it. Save under a new name to keep your edits";
+                offerOverwrite(itemKey, src);
+                return "ERROR: The file changed on SharePoint since you opened it. Overwrite it, or save under a new name to keep both";
             }
             if (e.status == 409) return "ERROR: A file with this name already exists on SharePoint";
             return "ERROR: SharePoint upload failed: " + e.getMessage();
@@ -317,6 +318,22 @@ public class SharePointProvider extends DocumentsProvider {
             Log.e(TAG, "SharePoint upload failed", e);
             return "ERROR: SharePoint upload failed: " + e.getMessage();
         }
+    }
+
+    /** Keep the refused save and let the user replace the SharePoint version with it. */
+    private void offerOverwrite(String itemKey, File src) {
+        File pending = new File(cacheDir(), "conflict-" + itemKey.hashCode());
+        try (java.io.InputStream in = new java.io.FileInputStream(src);
+             java.io.OutputStream out = new java.io.FileOutputStream(pending)) {
+            SharePointGraph.copy(in, out);
+        } catch (java.io.IOException e) {
+            Log.e(TAG, "Could not keep the refused save", e);
+            return;
+        }
+        getContext().startActivity(new Intent(getContext(), SharePointConflictActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SharePointConflictActivity.EXTRA_ITEM, itemKey)
+                .putExtra(SharePointConflictActivity.EXTRA_FILE, pending.getPath()));
     }
 
     /** {@code item:} key of a document, following a committed {@code new:} ID to its item. */

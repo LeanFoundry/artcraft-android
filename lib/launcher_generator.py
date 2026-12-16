@@ -37,7 +37,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "108"
+GENERATOR_VERSION = "109"
 
 # Apps whose file picker gets the SharePoint source (see `sharepoint` below). Its Entra IDs are
 # baked into the generated Java, so they are part of the marker: a change regenerates the launcher.
@@ -4600,6 +4600,11 @@ intent_filter = [{{ actions = ["android.intent.action.VIEW"], categories = ["and
 name = "com.artcraft.sharepoint.SharePointLinkActivity"
 exported = true
 intent_filter = [{{ actions = ["android.intent.action.SEND"], categories = ["android.intent.category.DEFAULT"], data = [{{ mime_type = "text/plain" }}] }}, {{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "ms-powerpoint" }}] }}]
+
+# Save refused because the file changed on SharePoint: offers to overwrite it.
+[[package.metadata.android.application.activity]]
+name = "com.artcraft.sharepoint.SharePointConflictActivity"
+exported = false
 
 [[package.metadata.android.application.provider]]
 name = "com.artcraft.sharepoint.SharePointProvider"
