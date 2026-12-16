@@ -88,6 +88,42 @@ class TestAndroidProject(unittest.TestCase):
         xml = android_project.manifest_xml(meta)
         self.assertIn('android:label="Test &quot;App&quot; &amp; Co"', xml)
 
+    def test_manifest_xml_provider(self):
+        meta = {
+            "application": {
+                "provider": [
+                    {
+                        "name": "com.artcraft.sharepoint.SharePointProvider",
+                        "authorities": "com.artcraft.deckcraft.sharepoint",
+                        "exported": True,
+                        "grant_uri_permissions": True,
+                        "permission": "android.permission.MANAGE_DOCUMENTS",
+                        "intent_filter": [{"actions": ["android.content.action.DOCUMENTS_PROVIDER"]}],
+                    }
+                ]
+            }
+        }
+        xml = android_project.manifest_xml(meta)
+        self.assertIn(
+            '<provider android:name="com.artcraft.sharepoint.SharePointProvider"'
+            ' android:authorities="com.artcraft.deckcraft.sharepoint"'
+            ' android:permission="android.permission.MANAGE_DOCUMENTS"'
+            ' android:exported="true" android:grantUriPermissions="true">',
+            xml,
+        )
+        self.assertIn('<action android:name="android.content.action.DOCUMENTS_PROVIDER" />', xml)
+        self.assertLess(xml.index("</provider>"), xml.index("</application>"))
+
+    def test_extra_dependencies_and_repositories(self):
+        gradle = android_project.build_gradle(
+            "com.artcraft.deckcraft", 28, 35, 1, "0.1.0",
+            dependencies=["com.microsoft.identity.client:msal:8.7.1"],
+        )
+        self.assertIn("    implementation 'com.microsoft.identity.client:msal:8.7.1'\n}", gradle)
+        settings = android_project.settings_gradle("deckcraft", ["https://example.invalid/maven"])
+        self.assertIn("        maven { url 'https://example.invalid/maven' }\n    }", settings)
+        self.assertNotIn("example.invalid", android_project.settings_gradle("deckcraft"))
+
     def test_build_gradle_generation(self):
         gradle = android_project.build_gradle(
             namespace="com.artcraft.wordcraft",
