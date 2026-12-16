@@ -570,7 +570,8 @@ mod saf {
     /// happened are remembered, so they are never pushed into a new document.
     #[derive(Default)]
     pub struct SaveMirror {
-        entries: Mutex<HashMap<String, Tracked>>,
+        entries: Arc<Mutex<HashMap<String, Tracked>>>,
+        watcher: std::sync::OnceLock<()>,
     }
 
     #[derive(Default)]
@@ -580,12 +581,12 @@ mod saf {
         stamps: HashMap<String, (u64, u64)>,
         /// Changed files waiting for writes to settle (or retry backoff) before committing.
         pending: HashMap<String, ((u64, u64), Instant)>,
-        /// When the stem family was last listed. Listing every frame would read the whole staged
-        /// directory 60 times a second; a sibling written by the app is still found within a frame
-        /// or two.
+        /// When the stem family was last listed. Listing on every check would read the whole staged
+        /// directory five times a second; a sibling written by the app is still found within a
+        /// second.
         scanned: Option<Instant>,
-        /// When existing tracked paths were last `stat()`ed for changes. Throttling keeps active
-        /// typing frames off the Android FUSE filesystem when no write is settling.
+        /// When existing tracked paths were last `stat()`ed for changes. Throttling keeps the
+        /// watcher off the Android FUSE filesystem when no write is settling.
         checked: Option<Instant>,
     }
 
@@ -625,88 +626,89 @@ mod saf {
             entries.insert(path.to_owned(), tracked);
         }
 
-        /// Commit every settled tracked file whose contents changed since the last commit.
-        /// Returns `true` when at least one file is still waiting to settle or retry.
+        /// Start the thread that commits every settled tracked file whose contents changed since
+        /// the last commit. Frames can't do it: a save can land after its frame, and egui draws no
+        /// further frame until the next touch. Returns `false`: no frame needs to wait for it.
         pub fn sync(&self, bridge: &Bridge) -> bool {
-            self.sync_inner(bridge, false)
+            self.watcher.get_or_init(|| {
+                let entries = Arc::clone(&self.entries);
+                let bridge = bridge.clone_ref();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(SETTLE_DELAY);
+                    sync_entries(&entries, &bridge, false);
+                });
+            });
+            false
         }
 
         /// Immediately commit every changed non-empty tracked file (used on focus loss / exit).
         pub fn flush(&self, bridge: &Bridge) {
-            let _ = self.sync_inner(bridge, true);
+            sync_entries(&self.entries, bridge, true);
         }
+    }
 
-        fn sync_inner(&self, bridge: &Bridge, immediate: bool) -> bool {
-            let mut entries = self.entries.lock().unwrap_or_else(|error| error.into_inner());
-            if entries.is_empty() {
-                return false;
+    fn sync_entries(entries: &Mutex<HashMap<String, Tracked>>, bridge: &Bridge, immediate: bool) {
+        let mut entries = entries.lock().unwrap_or_else(|error| error.into_inner());
+        let now = Instant::now();
+        for tracked in entries.values_mut() {
+            if !immediate
+                && tracked.pending.is_empty()
+                && tracked.checked.is_some_and(|at| at.elapsed() < STAMP_CHECK_INTERVAL)
+            {
+                continue;
             }
-            let now = Instant::now();
-            let mut waiting = false;
-            for tracked in entries.values_mut() {
-                if !immediate
-                    && tracked.pending.is_empty()
-                    && tracked.checked.is_some_and(|at| at.elapsed() < STAMP_CHECK_INTERVAL)
-                {
+            tracked.checked = Some(now);
+            if immediate || tracked.scanned.is_none_or(|at| at.elapsed() >= SCAN_INTERVAL) {
+                for candidate in family(&tracked.path) {
+                    tracked.stamps.entry(candidate.clone()).or_insert(UNSEEN_STAMP);
+                }
+                tracked.scanned = Some(now);
+            }
+            let candidates: Vec<String> = tracked.stamps.keys().cloned().collect();
+            for candidate in candidates {
+                let stamp = file_stamp(&candidate);
+                // An empty file is the staged placeholder or an in-progress truncate: never commit 0B.
+                if stamp.1 == 0 {
+                    tracked.pending.remove(&candidate);
                     continue;
                 }
-                tracked.checked = Some(now);
-                if immediate || tracked.scanned.is_none_or(|at| at.elapsed() >= SCAN_INTERVAL) {
-                    for candidate in family(&tracked.path) {
-                        tracked.stamps.entry(candidate.clone()).or_insert(UNSEEN_STAMP);
-                    }
-                    tracked.scanned = Some(now);
+                if tracked.stamps.get(&candidate) == Some(&stamp) {
+                    tracked.pending.remove(&candidate);
+                    continue;
                 }
-                let candidates: Vec<String> = tracked.stamps.keys().cloned().collect();
-                for candidate in candidates {
-                    let stamp = file_stamp(&candidate);
-                    // An empty file is the staged placeholder or an in-progress truncate: never commit 0B.
-                    if stamp.1 == 0 {
-                        tracked.pending.remove(&candidate);
+                if !immediate {
+                    let ready = match tracked.pending.get(&candidate) {
+                        Some(&(pending_stamp, ready_at)) if pending_stamp == stamp => now >= ready_at,
+                        _ => {
+                            tracked.pending.insert(candidate.clone(), (stamp, now + SETTLE_DELAY));
+                            false
+                        }
+                    };
+                    if !ready {
                         continue;
                     }
-                    if tracked.stamps.get(&candidate) == Some(&stamp) {
+                }
+                match bridge.commit(&candidate) {
+                    Ok(status) if status == "NONE" || status == "OK" => {
+                        tracked.stamps.insert(candidate.clone(), stamp);
                         tracked.pending.remove(&candidate);
-                        continue;
                     }
-                    if !immediate {
-                        let ready = match tracked.pending.get(&candidate) {
-                            Some(&(pending_stamp, ready_at)) if pending_stamp == stamp => now >= ready_at,
-                            _ => {
-                                tracked.pending.insert(candidate.clone(), (stamp, now + SETTLE_DELAY));
-                                false
-                            }
-                        };
-                        if !ready {
-                            waiting = true;
-                            continue;
-                        }
+                    Ok(status) if status.starts_with("REFUSED:") => {
+                        // The provider already told the user; only a later edit is pushed again.
+                        log::error!("Could not save {candidate}: {status}");
+                        tracked.stamps.insert(candidate.clone(), stamp);
+                        tracked.pending.remove(&candidate);
                     }
-                    match bridge.commit(&candidate) {
-                        Ok(status) if status == "NONE" || status == "OK" => {
-                            tracked.stamps.insert(candidate.clone(), stamp);
-                            tracked.pending.remove(&candidate);
-                        }
-                        Ok(status) if status.starts_with("REFUSED:") => {
-                            // The provider already told the user; only a later edit is pushed again.
-                            log::error!("Could not save {candidate}: {status}");
-                            tracked.stamps.insert(candidate.clone(), stamp);
-                            tracked.pending.remove(&candidate);
-                        }
-                        Ok(status) => {
-                            log::error!("Could not save {candidate}: {status}");
-                            tracked.pending.insert(candidate, (stamp, now + RETRY_DELAY));
-                            waiting = true;
-                        }
-                        Err(error) => {
-                            log::error!("Could not save {candidate}: {error}");
-                            tracked.pending.insert(candidate, (stamp, now + RETRY_DELAY));
-                            waiting = true;
-                        }
+                    Ok(status) => {
+                        log::error!("Could not save {candidate}: {status}");
+                        tracked.pending.insert(candidate, (stamp, now + RETRY_DELAY));
+                    }
+                    Err(error) => {
+                        log::error!("Could not save {candidate}: {error}");
+                        tracked.pending.insert(candidate, (stamp, now + RETRY_DELAY));
                     }
                 }
             }
-            waiting
         }
     }
 
