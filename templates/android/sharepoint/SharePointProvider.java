@@ -121,7 +121,18 @@ public class SharePointProvider extends DocumentsProvider {
         SharePointGraph graph = graph();
         try {
             if (HOME.equals(parentDocumentId)) {
-                for (JSONObject site : graph.list("/me/followedSites?$select=id,displayName")) {
+                // Followed sites live on the user's OneDrive personal site; without one (no
+                // license, or provisioning disabled) Graph answers 403. List every site the
+                // user can reach instead, as when they follow none.
+                java.util.List<JSONObject> sites;
+                try {
+                    sites = graph.list("/me/followedSites?$select=id,displayName");
+                } catch (SharePointGraph.GraphException e) {
+                    Log.i(TAG, "Followed sites unavailable, listing all sites", e);
+                    sites = java.util.Collections.emptyList();
+                }
+                if (sites.isEmpty()) sites = graph.list("/sites?search=*&$select=id,displayName");
+                for (JSONObject site : sites) {
                     addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
                 }
             } else if (parentDocumentId.startsWith("site:")) {
