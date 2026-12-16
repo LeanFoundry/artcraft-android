@@ -95,7 +95,7 @@ public class SharePointConflictActivity extends Activity {
                 JSONObject item = new SharePointGraph(SharePointAuth.token(this))
                         .upload("/drives/" + key[1] + "/items/" + key[2], pending, null, false);
                 getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE).edit()
-                        .putString("etag:" + itemKey, item.optString("eTag")).apply();
+                        .putString("etag:" + itemKey, item.optString("eTag")).remove("offered:" + itemKey).apply();
                 SharePointProvider.recordCopy(this, new File(getIntent().getStringExtra(EXTRA_COPY)),
                         getIntent().getLongExtra(EXTRA_COPY_STAMP, 0));
                 Log.i(TAG, "Overwrote " + itemKey + " with " + pending.length() + " bytes");

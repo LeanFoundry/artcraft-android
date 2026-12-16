@@ -270,7 +270,8 @@ public class SharePointProvider extends DocumentsProvider {
                 dest.delete(); // a partial copy must never be reused
                 throw e;
             }
-            prefs().edit().putString("etag:" + itemKey, meta.optString("eTag")).apply();
+            // A fresh copy: a conflict on it may offer the overwrite again.
+            prefs().edit().putString("etag:" + itemKey, meta.optString("eTag")).remove("offered:" + itemKey).apply();
             return ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (Exception e) {
             throw notFound(e);
@@ -318,7 +319,7 @@ public class SharePointProvider extends DocumentsProvider {
                 String etag = prefs().getString("etag:" + itemKey, null);
                 item = graph.upload("/drives/" + key[1] + "/items/" + key[2], src, etag, false);
             }
-            prefs().edit().putString("etag:" + itemKey, item.optString("eTag")).apply();
+            prefs().edit().putString("etag:" + itemKey, item.optString("eTag")).remove("offered:" + itemKey).apply();
             recordCopy(getContext(), src, stamp);
             Log.i(TAG, "Uploaded " + src.length() + " bytes to " + itemKey);
             return "OK";
@@ -343,6 +344,9 @@ public class SharePointProvider extends DocumentsProvider {
 
     /** Keep the refused save and let the user replace the SharePoint version with it. */
     private void offerOverwrite(String itemKey, File src) {
+        // Once per opened copy: an app's AutoSave would otherwise reopen the offer on every save.
+        if (prefs().getBoolean("offered:" + itemKey, false)) return;
+        prefs().edit().putBoolean("offered:" + itemKey, true).apply();
         File pending = new File(cacheDir(), "conflict-" + itemKey.hashCode());
         try (java.io.InputStream in = new java.io.FileInputStream(src);
              java.io.OutputStream out = new java.io.FileOutputStream(pending)) {
