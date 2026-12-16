@@ -4,8 +4,10 @@
 
 prepare_signing_key() {
     say 5 "Preparing a builder-owned signing key..."
-    KEY="$ROOT/keys/artcraft-builder.jks"
-    KEY_PASSWORD_FILE="$ROOT/keys/.keystore-password"
+    # ARTCRAFT_KEYSTORE_FILE / ARTCRAFT_KEYSTORE_PASSWORD_FILE (with ARTCRAFT_KEY_ALIAS) sign with an existing key instead.
+    KEY="${ARTCRAFT_KEYSTORE_FILE:-$ROOT/keys/artcraft-builder.jks}"
+    KEY_PASSWORD_FILE="${ARTCRAFT_KEYSTORE_PASSWORD_FILE:-$ROOT/keys/.keystore-password}"
+    [[ -z "${ARTCRAFT_KEYSTORE_FILE:-}" || -f "$KEY" ]] || fail "ARTCRAFT_KEYSTORE_FILE $KEY does not exist."
     mkdir -p "$ROOT/keys"
     chmod 700 "$ROOT/keys"
 

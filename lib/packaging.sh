@@ -226,6 +226,6 @@ package_and_sign_apk() {
     echo "SHA-256: $(sha256sum "$final_apk" | awk '{print $1}')"
     echo "Log: $ROOT/$LOG"
     echo
-    echo "This is a locally signed build. Keep keys/artcraft-builder.jks for compatible future updates."
+    echo "This is a locally signed build. Keep $KEY for compatible future updates."
     echo "Public distribution should use a separately managed signing key."
 }
