@@ -91,6 +91,20 @@ class TestLauncherGenerator(unittest.TestCase):
 
             system_fonts_rs = (android_app_dir / "src" / "system_fonts.rs").read_text()
             self.assertIn('std::env::set_var("CRAFT_FONT_STORE", &font_store);', system_fonts_rs)
+            ui_text = "\n".join(
+                p.read_text(errors="replace") for p in (tmp_src / "crates" / "ui-egui" / "src").rglob("*.rs")
+            )
+            entry_points = (
+                "pub fn with_settings", "pub fn frame_input", "pub fn legacy_ui_json_slots", "pub fn lang_from_tag",
+                '"WORDCRAFT_LANGUAGE"',
+            )
+            settings = "pub fn with_host" in ui_text and all(entry in ui_text for entry in entry_points)
+            # WordCraft v0.20+ without the settings entry points or the file-dialog API gets its own
+            # recipe (the generator's `wordcraft_islahi_recipe`).
+            if "pub fn frame_input" in ui_text and (not settings or "FileDialogRequest" not in ui_text):
+                self.assertIn("impl craft::host::Files for WordCraftAndroidFiles {", lib_rs)
+                self.assertIn(".with_host(host).with_settings(settings)", lib_rs)
+                return
             # File dialogs go through the Android file service, not the default one that cancels (#237).
             if "pub fn with_host" in (tmp_src / "crates" / "ui-egui" / "src" / "app.rs").read_text():
                 self.assertIn("impl craft::host::Files for AndroidFiles {", lib_rs)
@@ -99,14 +113,7 @@ class TestLauncherGenerator(unittest.TestCase):
                 self.assertNotIn("AndroidFiles", lib_rs)
             # The interface theme and language reach the runtime, and the settings live in
             # WordCraft's own store (#247), where the source has the entry points for it.
-            ui_text = "\n".join(
-                p.read_text(errors="replace") for p in (tmp_src / "crates" / "ui-egui" / "src").rglob("*.rs")
-            )
-            entry_points = (
-                "pub fn with_settings", "pub fn frame_input", "pub fn legacy_ui_json_slots", "pub fn lang_from_tag",
-                '"WORDCRAFT_LANGUAGE"',
-            )
-            if "pub fn with_host" in ui_text and all(entry in ui_text for entry in entry_points):
+            if settings:
                 self.assertIn("craft::ui::shell::embed::before_input(ctx, |out| {", lib_rs)
                 self.assertIn("let input = self.inner.frame_input(out);", lib_rs)
                 self.assertIn(".with_settings(word_settings);", lib_rs)
