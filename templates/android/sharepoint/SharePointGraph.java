@@ -59,9 +59,22 @@ final class SharePointGraph {
         return items;
     }
 
-    /** Download a pre-authenticated {@code @microsoft.graph.downloadUrl} to a file. */
-    static void download(String url, File dest) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    /**
+     * Download an item's content ({@code itemPath}, e.g. {@code /drives/D/items/I}) to a file.
+     * Graph redirects to a pre-authenticated URL, which must not receive the token; SharePoint
+     * does not always offer that URL as {@code @microsoft.graph.downloadUrl} metadata.
+     */
+    void download(String itemPath, File dest) throws IOException {
+        HttpURLConnection c = open(itemPath + "/content", "GET", true);
+        c.setInstanceFollowRedirects(false);
+        int status = c.getResponseCode();
+        if (status >= 300 && status < 400) {
+            String location = c.getHeaderField("Location");
+            c.disconnect();
+            c = (HttpURLConnection) new URL(location).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+        }
         check(c);
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(dest)) {
             copy(in, out);

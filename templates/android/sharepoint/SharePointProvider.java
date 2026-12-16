@@ -239,10 +239,11 @@ public class SharePointProvider extends DocumentsProvider {
         String itemKey = resolve(documentId);
         String[] item = itemKey.split(":", 3);
         try {
-            JSONObject meta = graph().get("/drives/" + item[1] + "/items/" + item[2]
-                    + "?$select=id,eTag,@microsoft.graph.downloadUrl");
+            SharePointGraph graph = graph();
+            String itemPath = "/drives/" + item[1] + "/items/" + item[2];
+            JSONObject meta = graph.get(itemPath + "?$select=id,eTag");
             File dest = new File(cacheDir(), item[1].hashCode() + "-" + item[2]);
-            SharePointGraph.download(meta.optString("@microsoft.graph.downloadUrl"), dest);
+            graph.download(itemPath, dest);
             prefs().edit().putString("etag:" + itemKey, meta.optString("eTag")).apply();
             return ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (Exception e) {
