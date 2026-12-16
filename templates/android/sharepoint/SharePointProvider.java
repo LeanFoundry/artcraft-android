@@ -4,8 +4,11 @@ import android.app.AuthenticationRequiredException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -25,6 +28,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.net.URLEncoder;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * SharePoint as a source in the system file picker (DocumentsUI), through Microsoft Graph.
@@ -56,6 +60,14 @@ public class SharePointProvider extends DocumentsProvider {
 
     @Override
     public boolean onCreate() {
+        // Launcher long-press shortcut to the account screen ("Open copied link"); the provider starts with the app.
+        Context context = getContext();
+        ShortcutInfo account = new ShortcutInfo.Builder(context, "sharepoint")
+                .setShortLabel("SharePoint")
+                .setIcon(Icon.createWithResource(context, context.getApplicationInfo().icon))
+                .setIntent(new Intent(Intent.ACTION_VIEW).setClass(context, SharePointSignInActivity.class))
+                .build();
+        context.getSystemService(ShortcutManager.class).setDynamicShortcuts(List.of(account));
         return true;
     }
 
