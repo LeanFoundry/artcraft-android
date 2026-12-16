@@ -2,13 +2,18 @@ package com.artcraft.sharepoint;
 
 import android.app.Activity;
 import android.app.AuthenticationRequiredException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.util.Log;
+import android.view.View;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -31,7 +36,10 @@ public class SharePointLinkActivity extends Activity {
     private static final Pattern LINK = Pattern.compile("https://(?:(?!%7[Cc])[^\\s|])+");
 
     private TextView status;
+    private Button copyError;
+    private String received;
     private String link;
+    private Throwable error;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,17 +47,26 @@ public class SharePointLinkActivity extends Activity {
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
         status = new TextView(this);
         status.setTextSize(18);
-        status.setPadding(pad, pad, pad, pad);
+        copyError = new Button(this);
+        copyError.setText("Copy error info");
+        copyError.setVisibility(View.GONE);
+        copyError.setOnClickListener(v -> copyErrorInfo());
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(pad, pad, pad, pad);
+        layout.addView(status);
+        layout.addView(copyError);
         FrameLayout root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
-        root.addView(status);
+        root.addView(layout);
         setContentView(root);
         Intent intent = getIntent();
         String text = Intent.ACTION_SEND.equals(intent.getAction())
                 ? intent.getStringExtra(Intent.EXTRA_TEXT) : intent.getDataString();
+        received = intent.getAction() + " " + text;
         link = linkFrom(text);
         if (link == null) {
-            status.setText("No SharePoint link found in what was shared.");
+            showError("No SharePoint link found in what was shared.", null);
         } else {
             open();
         }
@@ -64,6 +81,7 @@ public class SharePointLinkActivity extends Activity {
 
     private void open() {
         status.setText("Opening " + link + " …");
+        copyError.setVisibility(View.GONE);
         new Thread(() -> {
             try {
                 SharePointGraph graph = new SharePointGraph(SharePointAuth.token(this));
@@ -71,7 +89,7 @@ public class SharePointLinkActivity extends Activity {
                         Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
                 JSONObject item = graph.get("/shares/" + share + "/driveItem?$select=id,folder,parentReference");
                 if (item.has("folder")) {
-                    show("This link points to a folder. Share a link to a file.");
+                    showError("This link points to a folder. Share a link to a file.", null);
                     return;
                 }
                 String drive = item.getJSONObject("parentReference").getString("driveId");
@@ -91,12 +109,12 @@ public class SharePointLinkActivity extends Activity {
                 });
             } catch (SharePointGraph.GraphException e) {
                 Log.w(TAG, "Could not resolve " + link, e);
-                show((e.status == 403 || e.status == 404
+                showError((e.status == 403 || e.status == 404
                         ? "This link doesn't point to a SharePoint file your account can open.\n\n"
-                        : "") + e.getMessage());
+                        : "") + e.getMessage(), e);
             } catch (Exception e) {
                 Log.w(TAG, "Could not resolve " + link, e);
-                show("SharePoint error: " + e.getMessage());
+                showError("SharePoint error: " + e.getMessage(), e);
             }
         }, "sharepoint-link").start();
     }
@@ -111,7 +129,23 @@ public class SharePointLinkActivity extends Activity {
         }
     }
 
-    private void show(String message) {
-        runOnUiThread(() -> status.setText(message));
+    private void showError(String message, Throwable e) {
+        runOnUiThread(() -> {
+            error = e;
+            status.setText(message);
+            copyError.setVisibility(View.VISIBLE);
+        });
+    }
+
+    /** What the app was called with, the link taken from it and the error, for a bug report. */
+    private void copyErrorInfo() {
+        StringBuilder info = new StringBuilder()
+                .append("Received: ").append(received)
+                .append("\nLink: ").append(link)
+                .append("\nMessage: ").append(status.getText());
+        if (error != null) info.append("\nError: ").append(Log.getStackTraceString(error));
+        getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("DeckCraft SharePoint error", info));
+        copyError.setText("Copied");
     }
 }
