@@ -258,19 +258,20 @@ class TestLauncherGenerator(unittest.TestCase):
             self.skipTest(f"source/deckcraft not present at {deckcraft_src}")
         ids = {"ARTCRAFT_ENTRA_CLIENT_ID": "11111111-2222-3333-4444-555555555555",
                "ARTCRAFT_ENTRA_TENANT_ID": "66666666-7777-8888-9999-000000000000"}
-        for with_ids in (True, False):
-            with self.subTest(with_ids=with_ids), tempfile.TemporaryDirectory() as tmp_dir:
-                tmp_src = Path(tmp_dir) / "deckcraft"
-                shutil.copytree(
-                    deckcraft_src, tmp_src, ignore=shutil.ignore_patterns(".git", "target", "apps/*-android")
-                )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir) / "deckcraft"
+            shutil.copytree(
+                deckcraft_src, tmp_src, ignore=shutil.ignore_patterns(".git", "target", "deckcraft-android")
+            )
+            # Same tree twice: adding the IDs must regenerate the launcher, not preserve the first one.
+            for with_ids in (False, True):
                 env = {k: v for k, v in os.environ.items() if k not in ids}
                 if with_ids:
                     env.update(ids)
                 cmd = [sys.executable, str(GENERATOR_SCRIPT), str(ROOT), str(tmp_src), "deckcraft",
                        "DeckCraft", "34", "DeckCraft", "com.artcraft.deckcraft", "", "false"]
                 result = subprocess.run(cmd, capture_output=True, text=True, shell=False, env=env)  # nosec B603 -- trusted local tool, argv list, no shell
-                self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+                self.assertEqual(result.returncode, 0, f"with_ids={with_ids} stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
                 app_dir = tmp_src / "apps" / "deckcraft-android"
                 android = tomllib.loads((app_dir / "Cargo.toml").read_text())["package"]["metadata"]["android"]
                 sharepoint_dir = app_dir / "java" / "com" / "artcraft" / "sharepoint"
