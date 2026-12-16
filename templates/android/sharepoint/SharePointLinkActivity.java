@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.util.Base64;
+import android.util.Log;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -23,6 +24,7 @@ import java.util.regex.Pattern;
  * like a file chosen in the file picker, so saving writes it back to SharePoint.
  */
 public class SharePointLinkActivity extends Activity {
+    private static final String TAG = "SharePointLink";
     private static final int SIGN_IN = 1;
     // Office URI schemes put the file URL after "|u|"; further arguments follow another "|".
     private static final Pattern LINK = Pattern.compile("https://[^\\s|]+");
@@ -87,10 +89,12 @@ public class SharePointLinkActivity extends Activity {
                     startActivityForResult(new Intent(this, SharePointSignInActivity.class), SIGN_IN);
                 });
             } catch (SharePointGraph.GraphException e) {
-                show(e.status == 403 || e.status == 404
-                        ? "This link doesn't point to a SharePoint file your account can open."
-                        : "SharePoint error: " + e.getMessage());
+                Log.w(TAG, "Could not resolve " + link, e);
+                show((e.status == 403 || e.status == 404
+                        ? "This link doesn't point to a SharePoint file your account can open.\n\n"
+                        : "") + e.getMessage());
             } catch (Exception e) {
+                Log.w(TAG, "Could not resolve " + link, e);
                 show("SharePoint error: " + e.getMessage());
             }
         }, "sharepoint-link").start();
