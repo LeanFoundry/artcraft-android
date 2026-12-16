@@ -77,3 +77,6 @@ launcher/**/.gradle/
 launcher/**/.cxx/
 launcher/**/local.properties
 launcher/**/jniLibs/
+
+# Local notes and plans (never committed)
+local/
