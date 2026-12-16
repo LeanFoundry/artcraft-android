@@ -37,11 +37,17 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "115"
+GENERATOR_VERSION = "116"
 
 # Apps whose file picker gets the SharePoint source (see `sharepoint` below). Its Entra IDs are
 # baked into the generated Java, so they are part of the marker: a change regenerates the launcher.
-CLOUD_APPS = ("deckcraft",)
+# Each maps to the names its SharePoint screens use, the Office app whose "Open in app" links it
+# takes, and when a save uploads (WordCraft's and GridCraft's own AutoSave saves without a tap).
+CLOUD_APPS = {
+    "deckcraft": ("DeckCraft", "PowerPoint", "ms-powerpoint", "you tap Save"),
+    "gridcraft": ("GridCraft", "Excel", "ms-excel", "you tap Save, or GridCraft's AutoSave switch saves it"),
+    "wordcraft": ("WordCraft", "Word", "ms-word", "you tap Save, or WordCraft's AutoSave setting saves it"),
+}
 entra_client_id = os.environ.get("ARTCRAFT_ENTRA_CLIENT_ID", "").strip()
 entra_tenant_id = os.environ.get("ARTCRAFT_ENTRA_TENANT_ID", "").strip()
 generated_key = GENERATOR_VERSION
@@ -474,7 +480,7 @@ fn saf_write_and_commit(bridge: &saf::Bridge, path: &str, bytes: &[u8]) -> Resul
     std::fs::write(target, bytes).map_err(|error| format!("Could not write {}: {error}", target.display()))?;
     match bridge.commit(path)? {
         status if status == "NONE" || status == "OK" => Ok(()),
-        status if status.starts_with("ERROR:") => Err(status.trim_start_matches("ERROR:").trim().to_owned()),
+        status if status.starts_with("ERROR:") || status.starts_with("REFUSED:") => Err(status.split_once(':').map_or("", |(_, why)| why).trim().to_owned()),
         status => Err(format!("Unexpected Android save result: {status}")),
     }
 }
@@ -529,7 +535,7 @@ fn saf_write_and_commit(bridge: &saf::Bridge, path: &str, bytes: &[u8]) -> Resul
     std::fs::write(target, bytes).map_err(|error| format!("Could not write {}: {error}", target.display()))?;
     match bridge.commit(path)? {
         status if status == "NONE" || status == "OK" => Ok(()),
-        status if status.starts_with("ERROR:") => Err(status.trim_start_matches("ERROR:").trim().to_owned()),
+        status if status.starts_with("ERROR:") || status.starts_with("REFUSED:") => Err(status.split_once(':').map_or("", |(_, why)| why).trim().to_owned()),
         status => Err(format!("Unexpected Android save result: {status}")),
     }
 }
@@ -744,7 +750,7 @@ fn saf_write_and_commit(bridge: &saf::Bridge, path: &str, bytes: &[u8]) -> Resul
     std::fs::write(target, bytes).map_err(|error| format!("Could not write {}: {error}", target.display()))?;
     match bridge.commit(path)? {
         status if status == "NONE" || status == "OK" => Ok(()),
-        status if status.starts_with("ERROR:") => Err(status.trim_start_matches("ERROR:").trim().to_owned()),
+        status if status.starts_with("ERROR:") || status.starts_with("REFUSED:") => Err(status.split_once(':').map_or("", |(_, why)| why).trim().to_owned()),
         status => Err(format!("Unexpected Android save result: {status}")),
     }
 }
@@ -1421,7 +1427,7 @@ fn saf_write_and_commit(bridge: &saf::Bridge, path: &str, bytes: &[u8]) -> Resul
     std::fs::write(target, bytes).map_err(|error| format!("Could not write {}: {error}", target.display()))?;
     match bridge.commit(path)? {
         status if status == "NONE" || status == "OK" => Ok(()),
-        status if status.starts_with("ERROR:") => Err(status.trim_start_matches("ERROR:").trim().to_owned()),
+        status if status.starts_with("ERROR:") || status.starts_with("REFUSED:") => Err(status.split_once(':').map_or("", |(_, why)| why).trim().to_owned()),
         status => Err(format!("Unexpected Android save result: {status}")),
     }
 }
@@ -1796,7 +1802,7 @@ fn saf_write_and_commit(bridge: &saf::Bridge, path: &Path, bytes: &[u8]) -> Resu
     saf_write_file(path, bytes)?;
     match bridge.commit(&path.to_string_lossy())? {
         status if status == "NONE" || status == "OK" => Ok(()),
-        status if status.starts_with("ERROR:") => Err(status.trim_start_matches("ERROR:").trim().to_owned()),
+        status if status.starts_with("ERROR:") || status.starts_with("REFUSED:") => Err(status.split_once(':').map_or("", |(_, why)| why).trim().to_owned()),
         status => Err(format!("Unexpected Android save result: {status}")),
     }
 }
@@ -4595,11 +4601,11 @@ name = "com.microsoft.identity.client.BrowserTabActivity"
 exported = true
 intent_filter = [{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "msauth", host = "{package_name}" }}] }}]
 
-# SharePoint file links: shared as text, or Office's "Open in app" (ms-powerpoint:ofe|u|<url>).
+# SharePoint file links: shared as text, or Office's "Open in app" ({CLOUD_APPS[app][2]}:ofe|u|<url>).
 [[package.metadata.android.application.activity]]
 name = "com.artcraft.sharepoint.SharePointLinkActivity"
 exported = true
-intent_filter = [{{ actions = ["android.intent.action.SEND"], categories = ["android.intent.category.DEFAULT"], data = [{{ mime_type = "text/plain" }}] }}, {{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "ms-powerpoint" }}] }}]
+intent_filter = [{{ actions = ["android.intent.action.SEND"], categories = ["android.intent.category.DEFAULT"], data = [{{ mime_type = "text/plain" }}] }}, {{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "{CLOUD_APPS[app][2]}" }}] }}]
 
 # Save refused because the file changed on SharePoint: offers to overwrite it.
 [[package.metadata.android.application.activity]]
@@ -4726,6 +4732,9 @@ icon = "@mipmap/ic_launcher"
                 template.read_text()
                 .replace("__ENTRA_CLIENT_ID__", entra_client_id)
                 .replace("__ENTRA_TENANT_ID__", entra_tenant_id)
+                .replace("__APP_TITLE__", CLOUD_APPS[app][0])
+                .replace("__OFFICE_APP__", CLOUD_APPS[app][1])
+                .replace("__SAVES__", CLOUD_APPS[app][3])
             )
 
     imports = []

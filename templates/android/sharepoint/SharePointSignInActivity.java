@@ -99,9 +99,9 @@ public class SharePointSignInActivity extends Activity {
         SpannableStringBuilder text = new SpannableStringBuilder("⚠ No live editing\n");
         text.setSpan(new StyleSpan(Typeface.BOLD), 0, text.length(), 0);
         text.setSpan(new RelativeSizeSpan(1.25f), 0, text.length(), 0);
-        text.append("DeckCraft edits a copy downloaded when you open the file. "
-                + "Nothing reaches SharePoint until you tap Save, and other people's edits don't appear while you work.\n\n"
-                + "If anyone changed the file after you opened it (including PowerPoint's AutoSave), "
+        text.append("__APP_TITLE__ edits a copy downloaded when you open the file. "
+                + "Nothing reaches SharePoint until __SAVES__, and other people's edits don't appear while you work.\n\n"
+                + "If anyone changed the file after you opened it (including __OFFICE_APP__'s AutoSave), "
                 + "Save stops and asks whether to overwrite their version or keep it (then save yours under a new name). "
                 + "Their changes and yours are never merged.");
         return text;

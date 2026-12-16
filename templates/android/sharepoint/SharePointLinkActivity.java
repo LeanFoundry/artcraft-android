@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 
 /**
  * Opens a SharePoint file link in the app: a link shared as text, Office's "Open in app"
- * ({@code ms-powerpoint:ofe|u|<url>}) or the account screen's "Open copied link". Graph's
+ * ({@code ms-powerpoint:ofe|u|<url>}, likewise ms-word: and ms-excel:) or the account screen's "Open copied link". Graph's
  * /shares API turns the link into a drive item, which opens through {@link SharePointProvider}
  * like a file chosen in the file picker, so saving writes it back to SharePoint.
  */
@@ -157,7 +157,7 @@ public class SharePointLinkActivity extends Activity {
                 .append("\nMessage: ").append(status.getText());
         if (error != null) info.append("\nError: ").append(Log.getStackTraceString(error));
         getSystemService(ClipboardManager.class)
-                .setPrimaryClip(ClipData.newPlainText("DeckCraft SharePoint error", info));
+                .setPrimaryClip(ClipData.newPlainText("__APP_TITLE__ SharePoint error", info));
         copyError.setText("Copied");
     }
 }
