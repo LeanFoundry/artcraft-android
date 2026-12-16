@@ -58,17 +58,7 @@ public class SharePointSignInActivity extends Activity {
         status.setPadding(0, (int) (4 * dp), 0, (int) (16 * dp));
         status.setText("Checking SharePoint account…");
 
-        TextView warning = new TextView(this);
-        warning.setText(warningText());
-        warning.setTextSize(16);
-        warning.setTextColor(0xFF3B2F00);
-        warning.setLineSpacing(4 * dp, 1);
-        warning.setPadding(pad / 2 + pad / 4, pad / 2 + pad / 4, pad / 2 + pad / 4, pad / 2 + pad / 4);
-        GradientDrawable box = new GradientDrawable();
-        box.setColor(0xFFFFF4CE);
-        box.setStroke((int) (2 * dp), 0xFFC19C00);
-        box.setCornerRadius(12 * dp);
-        warning.setBackground(box);
+        TextView warning = warning(this);
 
         openLink = button("Open copied link", true, v -> openCopiedLink());
         signIn = button("Sign in", true, v -> signIn());
@@ -85,6 +75,24 @@ public class SharePointSignInActivity extends Activity {
         layout.addView(signOut, gap);
         setContentView(root);
         refresh();
+    }
+
+    /** The no-live-editing warning box, also shown while a link opens. */
+    static TextView warning(Context context) {
+        float dp = context.getResources().getDisplayMetrics().density;
+        int pad = (int) (18 * dp);
+        TextView warning = new TextView(context);
+        warning.setText(warningText());
+        warning.setTextSize(16);
+        warning.setTextColor(0xFF3B2F00);
+        warning.setLineSpacing(4 * dp, 1);
+        warning.setPadding(pad, pad, pad, pad);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(0xFFFFF4CE);
+        box.setStroke((int) (2 * dp), 0xFFC19C00);
+        box.setCornerRadius(12 * dp);
+        warning.setBackground(box);
+        return warning;
     }
 
     private static CharSequence warningText() {

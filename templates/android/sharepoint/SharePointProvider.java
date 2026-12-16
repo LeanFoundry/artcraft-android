@@ -251,11 +251,20 @@ public class SharePointProvider extends DocumentsProvider {
         String itemKey = resolve(documentId);
         String[] item = itemKey.split(":", 3);
         try {
+            File dest = new File(cacheDir(), item[1].hashCode() + "-" + item[2]);
+            // The link screen downloads first, then the app opens the same item: reuse that copy.
+            if (System.currentTimeMillis() - dest.lastModified() < 60_000) {
+                return ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
+            }
             SharePointGraph graph = graph();
             String itemPath = "/drives/" + item[1] + "/items/" + item[2];
             JSONObject meta = graph.get(itemPath + "?$select=id,eTag");
-            File dest = new File(cacheDir(), item[1].hashCode() + "-" + item[2]);
-            graph.download(itemPath, dest);
+            try {
+                graph.download(itemPath, dest);
+            } catch (Exception e) {
+                dest.delete(); // a partial copy must never be reused
+                throw e;
+            }
             prefs().edit().putString("etag:" + itemKey, meta.optString("eTag")).apply();
             return ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (Exception e) {

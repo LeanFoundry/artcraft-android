@@ -36,6 +36,7 @@ public class SharePointLinkActivity extends Activity {
     private static final Pattern LINK = Pattern.compile("https://(?:(?!%7[Cc])[^\\s|])+");
 
     private TextView status;
+    private TextView warning;
     private Button copyError;
     private String received;
     private String link;
@@ -51,11 +52,16 @@ public class SharePointLinkActivity extends Activity {
         copyError.setText("Copy error info");
         copyError.setVisibility(View.GONE);
         copyError.setOnClickListener(v -> copyErrorInfo());
+        warning = SharePointSignInActivity.warning(this);
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gap.topMargin = pad / 2;
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(pad, pad, pad, pad);
         layout.addView(status);
         layout.addView(copyError);
+        layout.addView(warning, gap);
         FrameLayout root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
         root.addView(layout);
@@ -83,6 +89,7 @@ public class SharePointLinkActivity extends Activity {
     private void open() {
         status.setText("Opening " + link + " …");
         copyError.setVisibility(View.GONE);
+        warning.setVisibility(View.VISIBLE);
         new Thread(() -> {
             try {
                 SharePointGraph graph = new SharePointGraph(SharePointAuth.token(this));
@@ -99,6 +106,9 @@ public class SharePointLinkActivity extends Activity {
                 Intent view = getPackageManager().getLaunchIntentForPackage(getPackageName())
                         .setAction(Intent.ACTION_VIEW)
                         .setData(document);
+                // Download while the warning is up; the provider hands this copy to the app.
+                runOnUiThread(() -> status.setText("Downloading " + link + " …"));
+                getContentResolver().openFileDescriptor(document, "r").close();
                 runOnUiThread(() -> {
                     startActivity(view);
                     finish();
@@ -135,6 +145,7 @@ public class SharePointLinkActivity extends Activity {
             error = e;
             status.setText(message);
             copyError.setVisibility(View.VISIBLE);
+            warning.setVisibility(View.GONE);
         });
     }
 
