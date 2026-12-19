@@ -246,7 +246,7 @@ If missing:
    - `-tag=<tag>` or `-branch=<branch>`: use specified ref
 
 ### 7.3 Craft Fonts (Optional)
-For apps embedding shared fonts (WordCraft, PdfCraft):
+For apps embedding shared fonts (PdfCraft and others; not DeckCraft, GridCraft or WordCraft, which use the Android system fonts):
 - Looks for `source/craft-fonts/fonts/manifest.txt`
 - Clones from `https://github.com/storytold/craft-fonts.git` if missing (depth 1)
 - Sets `CRAFT_FONTS_DIR` if present

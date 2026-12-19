@@ -234,7 +234,7 @@ If missing:
 - Clone with `--depth 1`
 
 ### Craft fonts (optional)
-For apps embedding shared fonts (WordCraft, PdfCraft): looks for `source/craft-fonts/fonts/manifest.txt`, clones from `https://github.com/storytold/craft-fonts.git` if missing (depth 1), sets `CRAFT_FONTS_DIR` if present.
+For apps embedding shared fonts (PdfCraft and others; DeckCraft, GridCraft and WordCraft skip them and use the Android system fonts): looks for `source/craft-fonts/fonts/manifest.txt`, clones from `https://github.com/storytold/craft-fonts.git` if missing (depth 1), sets `CRAFT_FONTS_DIR` if present.
 
 ---
 

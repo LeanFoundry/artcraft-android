@@ -3,27 +3,33 @@
 # Extracted from lib/build-common.sh as part of modularization (issue #73).
 
 embed_craft_assets() {
-    # Craft fonts
-    local craft_fonts_dir="$ROOT/source/craft-fonts"
-    if [[ -f "$craft_fonts_dir/fonts/manifest.txt" ]]; then
-        echo "Reusing the craft-fonts checkout in $craft_fonts_dir"
-    elif [[ -e "$craft_fonts_dir" ]]; then
-        if [[ -d "$craft_fonts_dir" && -z "$(ls -A "$craft_fonts_dir" 2>/dev/null)" ]]; then
-            rmdir "$craft_fonts_dir" 2>/dev/null || true
+    # Craft fonts. The Office apps leave them out on Android: the device's /system/fonts cover
+    # those scripts (templates/android/system_fonts.rs) and the faces cost 39-61 MB per APK.
+    if [[ " deckcraft gridcraft wordcraft " == *" $APP "* ]]; then
+        unset CRAFT_FONTS_DIR
+        echo "  -> not embedding craft-fonts ($APP uses the Android system fonts)"
+    else
+        local craft_fonts_dir="$ROOT/source/craft-fonts"
+        if [[ -f "$craft_fonts_dir/fonts/manifest.txt" ]]; then
+            echo "Reusing the craft-fonts checkout in $craft_fonts_dir"
+        elif [[ -e "$craft_fonts_dir" ]]; then
+            if [[ -d "$craft_fonts_dir" && -z "$(ls -A "$craft_fonts_dir" 2>/dev/null)" ]]; then
+                rmdir "$craft_fonts_dir" 2>/dev/null || true
+            fi
+            if [[ -e "$craft_fonts_dir" ]]; then
+                echo "The craft-fonts checkout at $craft_fonts_dir has no fonts/manifest.txt; leaving it alone." >&2
+            fi
         fi
-        if [[ -e "$craft_fonts_dir" ]]; then
-            echo "The craft-fonts checkout at $craft_fonts_dir has no fonts/manifest.txt; leaving it alone." >&2
+        if [[ ! -e "$craft_fonts_dir" ]]; then
+            echo "Fetching craft-fonts (the shared faces the apps embed)..."
+            git clone --depth 1 https://github.com/storytold/craft-fonts.git "$craft_fonts_dir" || {
+                echo "Could not fetch craft-fonts; the apps will build without the shared faces." >&2
+            }
         fi
-    fi
-    if [[ ! -e "$craft_fonts_dir" ]]; then
-        echo "Fetching craft-fonts (the shared faces the apps embed)..."
-        git clone --depth 1 https://github.com/storytold/craft-fonts.git "$craft_fonts_dir" || {
-            echo "Could not fetch craft-fonts; the apps will build without the shared faces." >&2
-        }
-    fi
-    if [[ -f "$craft_fonts_dir/fonts/manifest.txt" ]]; then
-        export CRAFT_FONTS_DIR="$craft_fonts_dir"
-        echo "  -> embedding the craft-fonts faces ($(grep -cve '^#' -e '^$' "$craft_fonts_dir/fonts/manifest.txt") of them)"
+        if [[ -f "$craft_fonts_dir/fonts/manifest.txt" ]]; then
+            export CRAFT_FONTS_DIR="$craft_fonts_dir"
+            echo "  -> embedding the craft-fonts faces ($(grep -cve '^#' -e '^$' "$craft_fonts_dir/fonts/manifest.txt") of them)"
+        fi
     fi
 
     # Craft i18n

@@ -803,5 +803,32 @@ class TestLauncherInstallJobs(unittest.TestCase):
         self.assertEqual(self.updater.count("pendingConfirmationDispatched = true"), 1)
 
 
+class TestCraftFontsEmbedding(unittest.TestCase):
+    """The Office apps rely on Android's /system/fonts; other apps still embed craft-fonts."""
+
+    def _craft_fonts_dir_after_embedding(self, app):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "source" / "craft-fonts" / "fonts").mkdir(parents=True)
+            (root / "source" / "craft-fonts" / "fonts" / "manifest.txt").write_text("A | Regular | a.ttf | Latn\n")
+            (root / "source" / "craft-i18n" / "locales").mkdir(parents=True)
+            script = (
+                f'source "{ROOT}/lib/packaging.sh"; ROOT="{root}"; APP="{app}"; SRC=source/{app}; '
+                f'CRAFT_FONTS_DIR=/stale; embed_craft_assets >/dev/null; echo "${{CRAFT_FONTS_DIR-unset}}"'
+            )
+            res = subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True, timeout=60, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return res.stdout.strip(), root
+
+    def test_office_apps_build_without_craft_fonts(self):
+        for app in ("deckcraft", "gridcraft", "wordcraft"):
+            value, _ = self._craft_fonts_dir_after_embedding(app)
+            self.assertEqual(value, "unset", app)
+
+    def test_other_apps_still_embed_craft_fonts(self):
+        value, root = self._craft_fonts_dir_after_embedding("pdfcraft")
+        self.assertEqual(value, str(root / "source" / "craft-fonts"))
+
+
 if __name__ == "__main__":
     unittest.main()
