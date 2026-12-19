@@ -7,7 +7,8 @@ pub use semver::Version;
 /// Reads a version from a tag or an installed-version string.
 ///
 /// Accepts `v0.5.0`, `0.5.0`, `0.2.0-rc.1`, Debian's `0.2.0~rc.1-1`, and the two-part `0.5`
-/// some platforms report. Build metadata is kept but never affects ordering.
+/// some platforms report, and ArtCraft's local build revision `0.21.0.1` (read as `0.21.0+1`).
+/// Build metadata is kept but never affects ordering.
 pub fn parse(text: &str) -> Option<Version> {
     let t = text.trim();
     let t = t.strip_prefix(['v', 'V']).unwrap_or(t);
@@ -28,6 +29,10 @@ pub fn parse(text: &str) -> Option<Version> {
     let parts: Vec<&str> = core.split('.').collect();
     if parts.len() == 2 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
         return Version::parse(&format!("{core}.0{rest}")).ok();
+    }
+    // `0.21.0.1` (an ArtCraft local build revision) → `0.21.0+1`
+    if parts.len() == 4 && rest.is_empty() && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
+        return Version::parse(&format!("{}.{}.{}+{}", parts[0], parts[1], parts[2], parts[3])).ok();
     }
     None
 }
@@ -143,6 +148,16 @@ mod tests {
         for bad in ["", "v", "latest", "1", "1.x.0", "0.5.", &"9".repeat(80)] {
             assert_eq!(parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn reads_a_local_build_revision_as_build_metadata() {
+        // ArtCraft's local rebuilds name the APK `<upstream>.<rev>` (`0.21.0.1`): the same release,
+        // so it is no update against `0.21.0`, and `0.21.1` is still one against it.
+        assert_eq!(v("0.21.0.1").to_string(), "0.21.0+1");
+        assert!(!is_update(&v("0.21.0"), &v("0.21.0.1")));
+        assert!(is_update(&v("0.21.1"), &v("0.21.0.2")));
+        assert_eq!(parse("0.21.0.x"), None);
     }
 
     #[test]

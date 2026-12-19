@@ -311,6 +311,12 @@ LOG="logs/$APP-$MODE-$STAMP.log"
 cd "$ANDROID_DIR"
 
 APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+# Local release builds get a build revision (0.21.0.1, 0.21.0.2, …), so each installs over the
+# last; packaging.sh records it once the APK is built. CI builds keep the upstream version.
+if [[ "$MODE" == "release" && -z "${CI:-}" ]]; then
+    BUILD_REVISION_FILE="$ROOT/local/build-revisions/$APP"
+    APP_VERSION="$(python3 "$ROOT/lib/build_revision.py" next "$BUILD_REVISION_FILE" "$APP_VERSION")"
+fi
 
 # Embed assets (craft-fonts, craft-i18n, models, contributors)
 embed_craft_assets

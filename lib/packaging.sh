@@ -219,6 +219,10 @@ package_and_sign_apk() {
         fail "Gradle reported success but the APK artifact was not found. Log: $ROOT/$LOG"
     }
     cp -f "$built_apk" "${final_apk}.tmp" && mv -f "${final_apk}.tmp" "$final_apk"
+    # The build succeeded: its local build revision is used up (build-common.sh).
+    if [[ -n "${BUILD_REVISION_FILE:-}" ]]; then
+        python3 "$ROOT/lib/build_revision.py" record "$BUILD_REVISION_FILE" "$APP_VERSION"
+    fi
 
     say 7 "Verifying the Android file bridge and signature in the built APK..."
     verify_apk_signature "$final_apk"

@@ -19,9 +19,9 @@ used to read — out of ``<android_dir>/Cargo.toml`` and writes, on every build:
   level up at the java/res/jniLibs trees cargo-ndk and the launcher generator produced.
 * ``<android_dir>/.artcraft-gradle.properties`` — ``MIN_SDK`` for cargo-ndk's ``--platform``.
 
-The versionCode mirrors ndk-build2's ``VersionCode::from_semver(...).to_code(1)`` so the
-Updater keeps accepting upgrades from the cargo-apk era: ``((1 << 24) | major << 16 |
-minor << 8 | patch)`` of the app's own semver core.
+The versionCode is ``(3 << 24) | major << 18 | minor << 12 | patch << 6 | rev`` (see
+``version_code``), above every code of the earlier layouts, so the Updater keeps accepting
+upgrades over installed builds.
 """
 
 import re
@@ -102,10 +102,12 @@ def _as_list(value):
 
 
 def version_code(version):
-    """ndk-build2's ``VersionCode::from_semver(version).to_code(1)``.
+    """``(3 << 24) | major << 18 | minor << 12 | patch << 6 | rev``, 6 bits a field.
 
-    ``from_semver`` splits on ``.``, ``-`` and ``+`` and parses the components as
-    integers; anything else is an error, as it was with cargo-apk2.
+    ``rev`` is a numeric 4th component, the local build revision (``0.21.0.1``), so revisions
+    of a version sort above it and below the next upstream one. The ``3 << 24`` base puts every
+    code above the old ``2 << 24`` layout's, so installed builds still upgrade. Splits on ``.``,
+    ``-`` and ``+`` as ndk-build2's ``VersionCode::from_semver`` did.
     """
     components = re.split(r"[.+-]", version)
     if len(components) < 3:
@@ -119,7 +121,11 @@ def version_code(version):
         raise SystemExit(
             f"Cannot derive a versionCode from {version!r}: components must be numbers."
         ) from None
-    return (2 << 24) | (major << 16) | (minor << 8) | (patch + rev)
+    if max(major, minor, patch, rev) > 63:
+        raise SystemExit(
+            f"Cannot derive a versionCode from {version!r}: each component must be at most 63."
+        )
+    return (3 << 24) | (major << 18) | (minor << 12) | (patch << 6) | rev
 
 
 def _intent_filter_lines(intent_filter):
@@ -268,8 +274,8 @@ android {{
         applicationId '{_groovy(namespace)}'
         minSdk {min_sdk}
         targetSdk {target_sdk}
-        // Mirrors ndk-build2's VersionCode so the Updater accepts upgrades from cargo-apk
-        // builds: (1 << 24) | major << 16 | minor << 8 | patch.
+        // (3 << 24) | major << 18 | minor << 12 | patch << 6 | local build revision; above
+        // every earlier layout's code, so installed builds still upgrade.
         versionCode {code}
         versionName '{_groovy(version)}'
     }}

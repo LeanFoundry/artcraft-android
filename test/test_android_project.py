@@ -23,24 +23,35 @@ class TestAndroidProject(unittest.TestCase):
         self.assertIsNotNone(compiled)
 
     def test_version_code_standard_semver(self):
-        # Formula: (2 << 24) | (major << 16) | (minor << 8) | patch
-        # 0.2.1 -> (2 << 24) | (0 << 16) | (2 << 8) | 1 = 33554432 | 0 | 512 | 1 = 33554945
+        # Formula: (3 << 24) | (major << 18) | (minor << 12) | (patch << 6) | rev
         code = android_project.version_code("0.2.1")
-        self.assertEqual(code, (2 << 24) | (0 << 16) | (2 << 8) | 1)
+        self.assertEqual(code, (3 << 24) | (0 << 18) | (2 << 12) | (1 << 6))
 
         code_1 = android_project.version_code("1.0.0")
-        self.assertEqual(code_1, (2 << 24) | (1 << 16) | (0 << 8) | 0)
+        self.assertEqual(code_1, (3 << 24) | (1 << 18))
 
         code_large = android_project.version_code("0.45.12")
-        self.assertEqual(code_large, (2 << 24) | (0 << 16) | (45 << 8) | 12)
+        self.assertEqual(code_large, (3 << 24) | (45 << 12) | (12 << 6))
 
     def test_version_code_with_prerelease_and_build_metadata(self):
-        # Splits on [.+-] and takes first 3 components
+        # Splits on [.+-]; a 4th component counts only when it is a number
         code = android_project.version_code("0.45.0-rc.4")
-        self.assertEqual(code, (2 << 24) | (0 << 16) | (45 << 8) | 0)
+        self.assertEqual(code, (3 << 24) | (45 << 12))
 
         code_meta = android_project.version_code("2.12.5+build.101")
-        self.assertEqual(code_meta, (2 << 24) | (2 << 16) | (12 << 8) | 5)
+        self.assertEqual(code_meta, (3 << 24) | (2 << 18) | (12 << 12) | (5 << 6))
+
+    def test_version_code_orders_local_build_revisions_before_the_next_upstream(self):
+        codes = [android_project.version_code(v) for v in ("0.21.0", "0.21.0.1", "0.21.0.2", "0.21.0.63", "0.21.1", "0.22.0", "1.0.0")]
+        self.assertEqual(codes, sorted(set(codes)))
+        # Above every code of the old (2 << 24) layout, so installed builds still upgrade.
+        old_max = (2 << 24) | (63 << 16) | (63 << 8) | 255
+        self.assertGreater(android_project.version_code("0.0.0"), old_max)
+        self.assertLess(android_project.version_code("63.63.63.63"), 4 << 24)
+        with self.assertRaises(SystemExit):
+            android_project.version_code("0.21.0.64")
+        with self.assertRaises(SystemExit):
+            android_project.version_code("0.64.0")
 
     def test_version_code_invalid_format(self):
         with self.assertRaises(SystemExit):
