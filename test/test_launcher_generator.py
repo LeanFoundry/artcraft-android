@@ -259,56 +259,34 @@ class TestLauncherGenerator(unittest.TestCase):
             self.assertIn("system_fonts::refresh_font_links();", lib_rs)
 
 
-    def test_deckcraft_sharepoint_gated_on_entra_ids(self):
+    def test_deckcraft_leaves_sharepoint_to_the_sharepoint_app(self):
         deckcraft_src = ROOT / "source" / "deckcraft"
         if not deckcraft_src.is_dir():
             self.skipTest(f"source/deckcraft not present at {deckcraft_src}")
-        ids = {"ARTCRAFT_ENTRA_CLIENT_ID": "11111111-2222-3333-4444-555555555555",
-               "ARTCRAFT_ENTRA_TENANT_ID": "66666666-7777-8888-9999-000000000000"}
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_src = Path(tmp_dir) / "deckcraft"
             shutil.copytree(
                 deckcraft_src, tmp_src, ignore=shutil.ignore_patterns(".git", "target", "deckcraft-android")
             )
-            # Same tree twice: adding the IDs must regenerate the launcher, not preserve the first one.
-            for with_ids in (False, True):
-                env = {k: v for k, v in os.environ.items() if k not in ids}
-                if with_ids:
-                    env.update(ids)
-                cmd = [sys.executable, str(GENERATOR_SCRIPT), str(ROOT), str(tmp_src), "deckcraft",
-                       "DeckCraft", "34", "DeckCraft", "com.artcraft.deckcraft", "", "false"]
-                result = subprocess.run(cmd, capture_output=True, text=True, shell=False, env=env)  # nosec B603 -- trusted local tool, argv list, no shell
-                self.assertEqual(result.returncode, 0, f"with_ids={with_ids} stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
-                app_dir = tmp_src / "apps" / "deckcraft-android"
-                android = tomllib.loads((app_dir / "Cargo.toml").read_text())["package"]["metadata"]["android"]
-                sharepoint_dir = app_dir / "java" / "com" / "artcraft" / "sharepoint"
-                if not with_ids:
-                    self.assertNotIn("provider", android["application"])
-                    self.assertNotIn("dependencies", android)
-                    self.assertFalse(sharepoint_dir.exists())
-                    self.assertIn("SharePoint picker skipped", result.stdout)
-                    continue
-                provider = android["application"]["provider"][0]
-                self.assertEqual(provider["authorities"], "com.artcraft.deckcraft.sharepoint")
-                self.assertEqual(provider["permission"], "android.permission.MANAGE_DOCUMENTS")
-                self.assertEqual(android["dependencies"], ["com.microsoft.identity.client:msal:8.7.1"])
-                activities = android["application"]["activity"]
-                # The launcher activity stays first: verify_android_bridge reads the first one.
-                self.assertTrue(activities[0]["name"].startswith("."))
-                redirect = next(a for a in activities if a["name"].endswith("BrowserTabActivity"))
-                self.assertEqual(redirect["intent_filter"][0]["data"],
-                                 [{"scheme": "msauth", "host": "com.artcraft.deckcraft"}])
-                link = next(a for a in activities if a["name"].endswith("SharePointLinkActivity"))
-                self.assertEqual([f["data"] for f in link["intent_filter"]],
-                                 [[{"mime_type": "text/plain"}], [{"scheme": "ms-powerpoint"}]])
-                auth = (sharepoint_dir / "SharePointAuth.java").read_text()
-                self.assertIn(ids["ARTCRAFT_ENTRA_CLIENT_ID"], auth)
-                self.assertIn(ids["ARTCRAFT_ENTRA_TENANT_ID"], auth)
-                self.assertEqual(
-                    sorted(f.name for f in sharepoint_dir.glob("*.java")),
-                    ["SharePointAuth.java", "SharePointConflictActivity.java", "SharePointGraph.java", "SharePointLinkActivity.java",
-                     "SharePointProvider.java", "SharePointSignInActivity.java"],
-                )
+            # The old build variables no longer change anything.
+            env = dict(os.environ, ARTCRAFT_ENTRA_CLIENT_ID="11111111-2222-3333-4444-555555555555",
+                       ARTCRAFT_ENTRA_TENANT_ID="66666666-7777-8888-9999-000000000000")
+            cmd = [sys.executable, str(GENERATOR_SCRIPT), str(ROOT), str(tmp_src), "deckcraft",
+                   "DeckCraft", "34", "DeckCraft", "com.artcraft.deckcraft", "", "false"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False, env=env)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+            app_dir = tmp_src / "apps" / "deckcraft-android"
+            android = tomllib.loads((app_dir / "Cargo.toml").read_text())["package"]["metadata"]["android"]
+            self.assertNotIn("provider", android["application"])
+            self.assertNotIn("dependencies", android)
+            self.assertNotIn("maven_repositories", android)
+            self.assertEqual([a["name"] for a in android["application"]["activity"] if "sharepoint" in a["name"].lower()
+                              or "microsoft" in a["name"]], [])
+            self.assertFalse((app_dir / "java" / "com" / "artcraft" / "sharepoint").exists())
+            self.assertIn({"package": "com.artcraft.sharepoint"}, android["queries"])
+            self.assertTrue((app_dir / "java" / "com" / "artcraft" / "saf" / "SharePointCopies.java").is_file())
+            generated = "".join(f.read_text() for f in app_dir.rglob("*.java"))
+            self.assertNotIn("11111111-2222", generated)
 
 if __name__ == "__main__":
     unittest.main()

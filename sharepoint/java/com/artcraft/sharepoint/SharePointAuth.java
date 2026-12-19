@@ -30,42 +30,78 @@ import java.util.List;
 
 /**
  * MSAL single-account sign-in for the SharePoint document provider. The client and tenant IDs
- * are written in by the launcher generator from ARTCRAFT_ENTRA_CLIENT_ID / ARTCRAFT_ENTRA_TENANT_ID.
- * The redirect URI is derived from the APK's own signing certificate, so any key the APK is signed
+ * come from {@link SharePointConfig}'s file, read again each time the app needs them. The
+ * redirect URI is derived from the APK's own signing certificate, so any key the APK is signed
  * with works as long as its hash is registered on the Entra app.
  */
 public final class SharePointAuth {
-    static final String CLIENT_ID = "__ENTRA_CLIENT_ID__";
-    static final String TENANT_ID = "__ENTRA_TENANT_ID__";
+    /** The provider's authority; the ArtCraft apps commit saves to it (SafActivity). */
+    static final String AUTHORITY = "com.artcraft.sharepoint.documents";
     static final List<String> SCOPES = Arrays.asList(
             "https://graph.microsoft.com/Files.ReadWrite.All",
             "https://graph.microsoft.com/Sites.Read.All");
     static final String PREFS = "artcraft_sharepoint";
 
     private static ISingleAccountPublicClientApplication app;
+    private static SharePointConfig appConfig;
 
     private SharePointAuth() { }
 
-    /** Blocking; never call on the main thread. */
+    /**
+     * Blocking; never call on the main thread. Throws {@link SharePointConfig.NotSetUp} without a
+     * usable config file. When the file names another app registration than the one last signed
+     * in with, that account is signed out and its files forgotten first.
+     */
     static synchronized ISingleAccountPublicClientApplication app(Context context) throws Exception {
-        if (app == null) {
-            Context c = context.getApplicationContext();
-            JSONObject audience = new JSONObject().put("type", "AzureADMyOrg").put("tenant_id", TENANT_ID);
-            JSONObject config = new JSONObject()
-                    .put("client_id", CLIENT_ID)
-                    .put("redirect_uri", redirectUri(c))
-                    .put("account_mode", "SINGLE")
-                    .put("broker_redirect_uri_registered", true)
-                    .put("authorization_user_agent", "DEFAULT")
-                    .put("authorities", new JSONArray().put(
-                            new JSONObject().put("type", "AAD").put("audience", audience).put("default", true)));
-            File file = new File(c.getFilesDir(), "msal_config.json");
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                out.write(config.toString().getBytes(StandardCharsets.UTF_8));
+        SharePointConfig config = SharePointConfig.read(SharePointConfig.FILE);
+        if (app != null && config.key().equals(appConfig.key())) return app;
+        Context c = context.getApplicationContext();
+        android.content.SharedPreferences prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String previous = prefs.getString("ids", null);
+        if (previous != null && !previous.equals(config.key())) {
+            String[] ids = previous.split("/", 2);
+            try {
+                create(c, ids[0], ids[1]).signOut();
+            } catch (Exception e) {
+                android.util.Log.w("SharePointAuth", "Could not sign out of the previous app registration", e);
             }
-            app = PublicClientApplication.createSingleAccountPublicClientApplication(c, file);
+            forget(c);
         }
+        app = create(c, config.clientId, config.tenantId);
+        appConfig = config;
+        prefs.edit().putString("ids", config.key()).apply();
         return app;
+    }
+
+    private static ISingleAccountPublicClientApplication create(Context c, String clientId, String tenantId) throws Exception {
+        JSONObject audience = new JSONObject().put("type", "AzureADMyOrg").put("tenant_id", tenantId);
+        JSONObject config = new JSONObject()
+                .put("client_id", clientId)
+                .put("redirect_uri", redirectUri(c))
+                .put("account_mode", "SINGLE")
+                .put("broker_redirect_uri_registered", true)
+                .put("authorization_user_agent", "DEFAULT")
+                .put("authorities", new JSONArray().put(
+                        new JSONObject().put("type", "AAD").put("audience", audience).put("default", true)));
+        File file = new File(c.getFilesDir(), "msal_config.json");
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(config.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        return PublicClientApplication.createSingleAccountPublicClientApplication(c, file);
+    }
+
+    /**
+     * After a sign-out: delete the downloaded files, drop the old account's eTags and created-file
+     * mappings, and advance the epoch, so each ArtCraft app deletes its copies of the old
+     * account's files the next time it starts (SafActivity).
+     */
+    static void forget(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long epoch = prefs.getLong("epoch", 0) + 1;
+        String ids = prefs.getString("ids", null);
+        SharePointProvider.cleanCache(context, true);
+        prefs.edit().clear().putLong("epoch", epoch).putString("ids", ids).commit();
+        notifyRootsChanged(context);
     }
 
     private static String redirectUri(Context c) throws Exception {
@@ -79,7 +115,11 @@ public final class SharePointAuth {
 
     /** The signed-in account, or null. Blocking. */
     static IAccount account(Context context) throws Exception {
-        return app(context).getCurrentAccount().getCurrentAccount();
+        try {
+            return app(context).getCurrentAccount().getCurrentAccount();
+        } catch (SharePointConfig.NotSetUp e) {
+            throw signInRequired(context, e.getMessage());
+        }
     }
 
     /**
@@ -93,7 +133,7 @@ public final class SharePointAuth {
         try {
             AcquireTokenSilentParameters params = new AcquireTokenSilentParameters.Builder()
                     .forAccount(account)
-                    .fromAuthority("https://login.microsoftonline.com/" + TENANT_ID)
+                    .fromAuthority("https://login.microsoftonline.com/" + appConfig.tenantId)
                     .withScopes(SCOPES)
                     .build();
             IAuthenticationResult result = app(context).acquireTokenSilent(params);
@@ -133,13 +173,9 @@ public final class SharePointAuth {
         return new AuthenticationRequiredException(new Exception(message), pending);
     }
 
-    static String authority(Context context) {
-        return context.getPackageName() + ".sharepoint";
-    }
-
     /** Tell DocumentsUI the root (its title and contents) changed after sign-in or sign-out. */
     static void notifyRootsChanged(Context context) {
-        Uri roots = DocumentsContract.buildRootsUri(authority(context));
+        Uri roots = DocumentsContract.buildRootsUri(AUTHORITY);
         context.getContentResolver().notifyChange(roots, null);
     }
 }

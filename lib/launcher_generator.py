@@ -37,22 +37,9 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "120"
+GENERATOR_VERSION = "121"
 
-# Apps whose file picker gets the SharePoint source (see `sharepoint` below). Its Entra IDs are
-# baked into the generated Java, so they are part of the marker: a change regenerates the launcher.
-# Each maps to the names its SharePoint screens use, the Office app whose "Open in app" links it
-# takes, and when a save uploads (WordCraft's and GridCraft's own AutoSave saves without a tap).
-CLOUD_APPS = {
-    "deckcraft": ("DeckCraft", "PowerPoint", "ms-powerpoint", "you tap Save"),
-    "gridcraft": ("GridCraft", "Excel", "ms-excel", "you tap Save, or GridCraft's AutoSave switch saves it"),
-    "wordcraft": ("WordCraft", "Word", "ms-word", "you tap Save, or WordCraft's AutoSave setting saves it"),
-}
-entra_client_id = os.environ.get("ARTCRAFT_ENTRA_CLIENT_ID", "").strip()
-entra_tenant_id = os.environ.get("ARTCRAFT_ENTRA_TENANT_ID", "").strip()
 generated_key = GENERATOR_VERSION
-if app in CLOUD_APPS and entra_client_id and entra_tenant_id:
-    generated_key += f" entra={entra_client_id}/{entra_tenant_id}"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -4578,54 +4565,10 @@ intent_filter = {intent_filter_value}
     font_pack_query = (
         '# The optional font pack the Activity copies fonts from (templates/android/FontPack.java).\n'
         '[[package.metadata.android.queries]]\npackage = "com.artcraft.fonts"\n'
+        '# The optional SharePoint app (sharepoint/), whose provider the Activity commits saves to.\n'
+        '[[package.metadata.android.queries]]\npackage = "com.artcraft.sharepoint"\n'
         if saf else ""
     )
-    # SharePoint as a source in the system file picker (templates/android/sharepoint/): MSAL
-    # sign-in plus a DocumentsProvider over Microsoft Graph. Needs the Entra app registration's
-    # IDs; without them the app builds as before.
-    sharepoint = bool(saf) and app in CLOUD_APPS and bool(entra_client_id and entra_tenant_id)
-    if saf and app in CLOUD_APPS and not sharepoint:
-        print(f"SharePoint picker skipped for {app}: set ARTCRAFT_ENTRA_CLIENT_ID and ARTCRAFT_ENTRA_TENANT_ID to include it")
-    sharepoint_android_keys = ""
-    sharepoint_components = ""
-    if sharepoint:
-        sharepoint_android_keys = '''# MSAL; its common library pulls display-mask from Microsoft's Duo SDK feed.
-dependencies = ["com.microsoft.identity.client:msal:8.7.1"]
-maven_repositories = ["https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1"]
-'''
-        sharepoint_components = f'''
-# SharePoint account screen: the picker's sign-in prompt and the App info settings link.
-[[package.metadata.android.application.activity]]
-name = "com.artcraft.sharepoint.SharePointSignInActivity"
-label = "SharePoint account"
-exported = true
-intent_filter = [{{ actions = ["android.intent.action.APPLICATION_PREFERENCES"], categories = ["android.intent.category.DEFAULT"] }}]
-
-# MSAL's sign-in redirect (msauth://<package>/<signature hash>); no path, so any signing key matches.
-[[package.metadata.android.application.activity]]
-name = "com.microsoft.identity.client.BrowserTabActivity"
-exported = true
-intent_filter = [{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "msauth", host = "{package_name}" }}] }}]
-
-# SharePoint file links: shared as text, or Office's "Open in app" ({CLOUD_APPS[app][2]}:ofe|u|<url>).
-[[package.metadata.android.application.activity]]
-name = "com.artcraft.sharepoint.SharePointLinkActivity"
-exported = true
-intent_filter = [{{ actions = ["android.intent.action.SEND"], categories = ["android.intent.category.DEFAULT"], data = [{{ mime_type = "text/plain" }}] }}, {{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{{ scheme = "{CLOUD_APPS[app][2]}" }}] }}]
-
-# Save refused because the file changed on SharePoint: offers to overwrite it.
-[[package.metadata.android.application.activity]]
-name = "com.artcraft.sharepoint.SharePointConflictActivity"
-exported = false
-
-[[package.metadata.android.application.provider]]
-name = "com.artcraft.sharepoint.SharePointProvider"
-authorities = "{package_name}.sharepoint"
-exported = true
-grant_uri_permissions = true
-permission = "android.permission.MANAGE_DOCUMENTS"
-intent_filter = [{{ actions = ["android.content.action.DOCUMENTS_PROVIDER"] }}]
-'''
     # Read the app's version from the source workspace manifest so the APK is named photocraft-0.8.0.apk.
     try:
         app_version = ws["workspace"]["package"]["version"]
@@ -4678,7 +4621,7 @@ package = "{package_name}"
 apk_name = "{apk_basename}"
 build_targets = ["aarch64-linux-android"]
 resources = "res"
-{java_sources}{sharepoint_android_keys}
+{java_sources}
 [package.metadata.android.sdk]
 min_sdk_version = 28
 target_sdk_version = {target_sdk}
@@ -4715,7 +4658,7 @@ label = "{title}"
 theme = "@style/Theme.Artcraft"
 icon = "@mipmap/ic_launcher"
 
-{activity_block}{sharepoint_components}'''
+{activity_block}'''
     (staging_dir / "Cargo.toml").write_text(manifest)
 
     if saf:
@@ -4733,19 +4676,10 @@ icon = "@mipmap/ic_launcher"
         fonts_dir = staging_dir / "java" / "com" / "artcraft" / "fonts"
         fonts_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / "templates" / "android" / "FontPack.java", fonts_dir / "FontPack.java")
-
-    if sharepoint:
-        sharepoint_dir = staging_dir / "java" / "com" / "artcraft" / "sharepoint"
-        sharepoint_dir.mkdir(parents=True, exist_ok=True)
-        for template in sorted((root / "templates" / "android" / "sharepoint").glob("*.java")):
-            (sharepoint_dir / template.name).write_text(
-                template.read_text()
-                .replace("__ENTRA_CLIENT_ID__", entra_client_id)
-                .replace("__ENTRA_TENANT_ID__", entra_tenant_id)
-                .replace("__APP_TITLE__", CLOUD_APPS[app][0])
-                .replace("__OFFICE_APP__", CLOUD_APPS[app][1])
-                .replace("__SAVES__", CLOUD_APPS[app][3])
-            )
+        # Which working copies of SharePoint files the Activity deletes.
+        saf_dir = staging_dir / "java" / "com" / "artcraft" / "saf"
+        saf_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / "templates" / "android" / "SharePointCopies.java", saf_dir / "SharePointCopies.java")
 
     imports = []
     # Pull in the shared Android system-font module (written next to our rust source below) so the

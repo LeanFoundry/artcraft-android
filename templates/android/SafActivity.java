@@ -73,6 +73,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import com.artcraft.fonts.FontPack;
+import com.artcraft.saf.SharePointCopies;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -1417,6 +1418,7 @@ public final class __CLASS__ extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         syncFontPack();
         super.onCreate(savedInstanceState);
+        new Thread(this::cleanSharePointCopies, "sharepoint-clean").start();
         getWindow().getDecorView().setFilterTouchesWhenObscured(true);
         setupAudioRouting();
         extractAssetsIfNeeded();
@@ -1815,13 +1817,24 @@ public final class __CLASS__ extends NativeActivity {
             if (!srcFile.isFile()) {
                 return "ERROR: Staged file does not exist: " + path;
             }
-            // The app's own SharePoint provider (cloud builds only) uploads synchronously, so a
-            // conflict or sign-in error becomes this save's result instead of vanishing on close.
-            if ((getPackageName() + ".sharepoint").equals(uri.getAuthority())) {
+            // The SharePoint app's provider uploads synchronously, so a conflict or sign-in error
+            // becomes this save's result instead of vanishing on close. It gets the working copy as
+            // a read-only descriptor: it can't read this app's storage.
+            if (SharePointCopies.AUTHORITY.equals(uri.getAuthority())) {
+                long stamp = srcFile.lastModified(); // before the upload, so a write during it stays unsynced
                 Bundle extras = new Bundle();
                 extras.putString("uri", uri.toString());
-                Bundle reply = getContentResolver().call(uri, "commit", path, extras);
-                return reply == null ? "ERROR: SharePoint did not answer" : reply.getString("result");
+                Bundle reply;
+                try (ParcelFileDescriptor file = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                    extras.putParcelable("file", file);
+                    reply = getContentResolver().call(uri, "commit", null, extras);
+                }
+                if (reply == null) return "ERROR: SharePoint did not answer";
+                android.app.PendingIntent screen = reply.getParcelable("action");
+                if (screen != null) startSharePointScreen(screen);
+                String result = reply.getString("result");
+                if ("OK".equals(result)) recordSharePointCopy(srcFile, stamp, reply.getLong("epoch", -1));
+                return result;
             }
             // Open and verify the staged source before opening/truncating the destination URI
             // so a missing or unreadable source can never wipe a saved document to 0 B.
@@ -2122,10 +2135,59 @@ public final class __CLASS__ extends NativeActivity {
         if (saveTarget) edit.putBoolean(SAVE_TARGET_MARKER + path.getAbsolutePath(), true);
         else edit.remove(SAVE_TARGET_MARKER + path.getAbsolutePath());
         edit.commit();
-        // The app's SharePoint provider (cloud builds only) tracks its working copies for cleanup.
-        if ((getPackageName() + ".sharepoint").equals(uri.getAuthority())) {
-            getContentResolver().call(uri, "staged", path.getAbsolutePath(), null);
+        if (SharePointCopies.AUTHORITY.equals(uri.getAuthority())) {
+            recordSharePointCopy(path, path.lastModified(), sharePointEpoch());
         }
+    }
+
+    /**
+     * The SharePoint app's sign-in screen or its overwrite offer, which it can't open itself
+     * from the background; started from here, the app in front.
+     */
+    private void startSharePointScreen(android.app.PendingIntent screen) {
+        try {
+            android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic();
+            if (Build.VERSION.SDK_INT >= 34) {
+                options.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            }
+            screen.send(this, 0, null, null, null, null, options.toBundle());
+        } catch (Exception e) {
+            ALogger.w(TAG, "Could not open the SharePoint screen", e);
+        }
+    }
+
+    /** The SharePoint app's sign-out count, or -1 when it doesn't answer (not installed). */
+    private long sharePointEpoch() {
+        try {
+            Bundle reply = getContentResolver().call(Uri.parse("content://" + SharePointCopies.AUTHORITY), "epoch", null, null);
+            return reply == null ? -1 : reply.getLong("epoch", -1);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** Remember that working copy {@code copy} matched SharePoint when last modified at {@code stamp}. */
+    private void recordSharePointCopy(File copy, long stamp, long epoch) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(SharePointCopies.PREFIX + copy.getAbsolutePath(), SharePointCopies.record(stamp, epoch)).apply();
+    }
+
+    /** Delete the working copies of SharePoint files that {@link SharePointCopies#expired} names. */
+    private void cleanSharePointCopies() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        SharedPreferences.Editor edit = null;
+        long epoch = -2;
+        for (java.util.Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            if (!entry.getKey().startsWith(SharePointCopies.PREFIX) || !(entry.getValue() instanceof String)) continue;
+            if (epoch == -2) epoch = sharePointEpoch();
+            File copy = new File(entry.getKey().substring(SharePointCopies.PREFIX.length()));
+            if (SharePointCopies.expired(copy, (String) entry.getValue(), epoch, System.currentTimeMillis())) {
+                if (copy.delete()) ALogger.i(TAG, "Deleted the SharePoint copy " + copy);
+                if (edit == null) edit = prefs.edit();
+                edit.remove(entry.getKey());
+            }
+        }
+        if (edit != null) edit.apply();
     }
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {

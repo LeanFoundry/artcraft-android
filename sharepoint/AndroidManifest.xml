@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArtCraft SharePoint (com.artcraft.sharepoint): SharePoint in the system file picker for every
+     ArtCraft app, signed in through the tenant's Entra app registration that
+     /storage/emulated/0/ArtCraft/SharePoint/com.artcraft.sharepoint.json names. Built by
+     build-sharepoint.sh. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Reads the config file in shared storage (All files access on Android 11+). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- The apps SharePoint file links open in. -->
+    <queries>
+        <package android:name="com.artcraft.deckcraft" />
+        <package android:name="com.artcraft.gridcraft" />
+        <package android:name="com.artcraft.wordcraft" />
+    </queries>
+    <application android:label="ArtCraft SharePoint" android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- Account screen: the launcher entry, the picker's sign-in prompt and the App info settings link. -->
+        <activity android:name="com.artcraft.sharepoint.SharePointSignInActivity" android:exported="true"
+            android:taskAffinity="" android:filterTouchesWhenObscured="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- MSAL's sign-in redirect (msauth://com.artcraft.sharepoint/<signature hash>); no path, so any signing key matches. -->
+        <activity android:name="com.microsoft.identity.client.BrowserTabActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="msauth" android:host="com.artcraft.sharepoint" />
+            </intent-filter>
+        </activity>
+        <!-- SharePoint file links: shared as text, or Office's "Open in app" (ms-word:ofe|u|<url> and likewise). -->
+        <activity android:name="com.artcraft.sharepoint.SharePointLinkActivity" android:exported="true"
+            android:taskAffinity="" android:filterTouchesWhenObscured="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ms-word" />
+                <data android:scheme="ms-excel" />
+                <data android:scheme="ms-powerpoint" />
+            </intent-filter>
+        </activity>
+        <!-- Save refused because the file changed on SharePoint: offers to overwrite it. -->
+        <activity android:name="com.artcraft.sharepoint.SharePointConflictActivity" android:exported="false"
+            android:taskAffinity="" android:filterTouchesWhenObscured="true" />
+        <provider android:name="com.artcraft.sharepoint.SharePointProvider"
+            android:authorities="com.artcraft.sharepoint.documents" android:exported="true"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

@@ -23,10 +23,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Opens a SharePoint file link in the app: a link shared as text, Office's "Open in app"
- * ({@code ms-powerpoint:ofe|u|<url>}, likewise ms-word: and ms-excel:) or the account screen's "Open copied link". Graph's
- * /shares API turns the link into a drive item, which opens through {@link SharePointProvider}
- * like a file chosen in the file picker, so saving writes it back to SharePoint.
+ * Opens a SharePoint file link in the ArtCraft app for its type: a link shared as text, Office's
+ * "Open in app" ({@code ms-powerpoint:ofe|u|<url>}, likewise ms-word: and ms-excel:) or the
+ * account screen's "Open copied link". Graph's /shares API turns the link into a drive item, which
+ * opens through {@link SharePointProvider} like a file chosen in the file picker, so saving writes
+ * it back to SharePoint.
  */
 public class SharePointLinkActivity extends Activity {
     private static final String TAG = "SharePointLink";
@@ -34,11 +35,18 @@ public class SharePointLinkActivity extends Activity {
     // Office URI schemes put the file URL after "|u|"; further arguments follow another "|".
     // Office's ms-powerpoint: links end the URL at "|", which desktop pages send encoded as %7C.
     private static final Pattern LINK = Pattern.compile("https://(?:(?!%7[Cc])[^\\s|])+");
+    /** Package and title of the app that opens each Office URI scheme. */
+    private static final String[][] APPS = {
+            {"ms-word", "com.artcraft.wordcraft", "WordCraft"},
+            {"ms-excel", "com.artcraft.gridcraft", "GridCraft"},
+            {"ms-powerpoint", "com.artcraft.deckcraft", "DeckCraft"},
+    };
 
     private TextView status;
     private TextView warning;
     private Button copyError;
     private String received;
+    private String scheme;
     private String link;
     private Throwable error;
 
@@ -70,6 +78,7 @@ public class SharePointLinkActivity extends Activity {
         boolean shared = Intent.ACTION_SEND.equals(intent.getAction());
         String text = shared ? intent.getStringExtra(Intent.EXTRA_TEXT) : intent.getDataString();
         received = intent.getAction() + " " + text;
+        scheme = shared ? null : intent.getScheme();
         // Office links (ms-powerpoint:) can carry the file URL with its spaces unencoded.
         link = linkFrom(shared || text == null ? text : text.replace(" ", "%20"));
         if (link == null) {
@@ -77,6 +86,23 @@ public class SharePointLinkActivity extends Activity {
         } else {
             open();
         }
+    }
+
+    /**
+     * {@code {scheme, package, title}} of the app that opens the file: the one for the Office URI
+     * scheme, or for a shared link the one for the file name's extension. Null when none does.
+     */
+    static String[] appFor(String scheme, String name) {
+        String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT);
+        String wanted = scheme != null ? scheme
+                : extension.matches("docx?|docm|dotx|odt|rtf") ? "ms-word"
+                : extension.matches("xlsx?|xlsm|xltx|ods|csv") ? "ms-excel"
+                : extension.matches("pptx?|pptm|potx|odp") ? "ms-powerpoint"
+                : null;
+        for (String[] app : APPS) {
+            if (app[0].equals(wanted)) return app;
+        }
+        return null;
     }
 
     /** The first https URL in {@code text}, or null. */
@@ -95,17 +121,30 @@ public class SharePointLinkActivity extends Activity {
                 SharePointGraph graph = new SharePointGraph(SharePointAuth.token(this));
                 String share = "u!" + Base64.encodeToString(link.getBytes(StandardCharsets.UTF_8),
                         Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
-                JSONObject item = graph.get("/shares/" + share + "/driveItem?$select=id,folder,parentReference");
+                JSONObject item = graph.get("/shares/" + share + "/driveItem?$select=id,name,folder,parentReference");
                 if (item.has("folder")) {
                     showError("This link points to a folder. Share a link to a file.", null);
                     return;
                 }
+                String[] app = appFor(scheme, item.optString("name"));
+                if (app == null) {
+                    showError(item.optString("name") + " is not a Word, Excel or PowerPoint file, "
+                            + "which WordCraft, GridCraft and DeckCraft open.", null);
+                    return;
+                }
+                Intent launch = getPackageManager().getLaunchIntentForPackage(app[1]);
+                if (launch == null) {
+                    showError("Install " + app[2] + " to open " + item.optString("name") + ".", null);
+                    return;
+                }
                 String drive = item.getJSONObject("parentReference").getString("driveId");
-                Uri document = DocumentsContract.buildDocumentUri(SharePointAuth.authority(this),
+                Uri document = DocumentsContract.buildDocumentUri(SharePointAuth.AUTHORITY,
                         "item:" + drive + ":" + item.getString("id"));
-                Intent view = getPackageManager().getLaunchIntentForPackage(getPackageName())
+                Intent view = launch
                         .setAction(Intent.ACTION_VIEW)
-                        .setData(document);
+                        .setData(document)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 // Download while the warning is up; the provider hands this copy to the app.
                 runOnUiThread(() -> status.setText("Downloading " + link + " …"));
                 getContentResolver().openFileDescriptor(document, "r").close();
@@ -157,7 +196,7 @@ public class SharePointLinkActivity extends Activity {
                 .append("\nMessage: ").append(status.getText());
         if (error != null) info.append("\nError: ").append(Log.getStackTraceString(error));
         getSystemService(ClipboardManager.class)
-                .setPrimaryClip(ClipData.newPlainText("__APP_TITLE__ SharePoint error", info));
+                .setPrimaryClip(ClipData.newPlainText("SharePoint error", info));
         copyError.setText("Copied");
     }
 }

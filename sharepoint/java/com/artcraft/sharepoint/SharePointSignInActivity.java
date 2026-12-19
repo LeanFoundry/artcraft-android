@@ -9,7 +9,13 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
@@ -27,14 +33,16 @@ import com.microsoft.identity.client.SignInParameters;
 import com.microsoft.identity.client.exception.MsalException;
 
 /**
- * SharePoint account screen: opened by the file picker's "Sign in" prompt and from the app's
- * settings link in Android's App info (APPLICATION_PREFERENCES).
+ * SharePoint account screen: the app's launcher entry, opened too by the file picker's "Sign in"
+ * prompt and from the settings link in Android's App info (APPLICATION_PREFERENCES). Without a
+ * usable config file it says what to set up.
  */
 public class SharePointSignInActivity extends Activity {
     private TextView status;
     private Button signIn;
     private Button signOut;
     private Button openLink;
+    private Button fileAccess;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,6 +71,7 @@ public class SharePointSignInActivity extends Activity {
         openLink = button("Open copied link", true, v -> openCopiedLink());
         signIn = button("Sign in", true, v -> signIn());
         signOut = button("Sign out", false, v -> signOut());
+        fileAccess = button("Allow file access", true, v -> allowFileAccess());
 
         layout.addView(title);
         layout.addView(status);
@@ -73,7 +82,14 @@ public class SharePointSignInActivity extends Activity {
         layout.addView(openLink, gap);
         layout.addView(signIn, gap);
         layout.addView(signOut, gap);
+        layout.addView(fileAccess, gap);
         setContentView(root);
+    }
+
+    /** Also after returning from the All files access setting, or from editing the config file. */
+    @Override
+    protected void onResume() {
+        super.onResume();
         refresh();
     }
 
@@ -99,9 +115,10 @@ public class SharePointSignInActivity extends Activity {
         SpannableStringBuilder text = new SpannableStringBuilder("⚠ No live editing\n");
         text.setSpan(new StyleSpan(Typeface.BOLD), 0, text.length(), 0);
         text.setSpan(new RelativeSizeSpan(1.25f), 0, text.length(), 0);
-        text.append("__APP_TITLE__ edits a copy downloaded when you open the file. "
-                + "Nothing reaches SharePoint until __SAVES__, and other people's edits don't appear while you work.\n\n"
-                + "If anyone changed the file after you opened it (including __OFFICE_APP__'s AutoSave), "
+        text.append("DeckCraft, GridCraft and WordCraft edit a copy downloaded when you open the file. "
+                + "Nothing reaches SharePoint until the app saves (you tap Save, or its AutoSave saves), "
+                + "and other people's edits don't appear while you work.\n\n"
+                + "If anyone changed the file after you opened it (including Office's AutoSave), "
                 + "Save stops and asks whether to overwrite their version or keep it (then save yours under a new name). "
                 + "Their changes and yours are never merged.");
         return text;
@@ -125,10 +142,42 @@ public class SharePointSignInActivity extends Activity {
         signIn.setEnabled(false);
         signOut.setEnabled(false);
         openLink.setEnabled(false);
+        fileAccess.setVisibility(View.GONE);
         background(() -> {
+            try {
+                SharePointAuth.app(this);
+            } catch (SharePointConfig.NotSetUp e) {
+                runOnUiThread(() -> notSetUp(e.getMessage()));
+                return;
+            }
             IAccount account = SharePointAuth.account(this);
             runOnUiThread(() -> show(account != null, account == null ? null : SharePointAuth.username(account)));
         });
+    }
+
+    private void notSetUp(String message) {
+        status.setText(message);
+        for (Button b : new Button[] {signIn, signOut, openLink}) b.setVisibility(View.GONE);
+        fileAccess.setVisibility(canReadConfig() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Shared storage access, for the config file: All files access on Android 11+, storage read before. */
+    private boolean canReadConfig() {
+        return Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager()
+                : checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void allowFileAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
+        } else {
+            requestPermissions(new String[] {Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        refresh();
     }
 
     private void show(boolean signedIn, String username) {
@@ -191,10 +240,7 @@ public class SharePointSignInActivity extends Activity {
         background(() -> {
             SharePointAuth.app(this).signOut();
             // The old account's files must not stay readable on the device.
-            SharePointProvider.cleanCopies(this, true);
-            // Saved eTags and created-file mappings belong to the old account.
-            prefs().edit().clear().apply();
-            SharePointAuth.notifyRootsChanged(this);
+            SharePointAuth.forget(this);
             runOnUiThread(() -> show(false, null));
         });
     }

@@ -1,14 +1,13 @@
 package com.artcraft.sharepoint;
 
 import android.app.AuthenticationRequiredException;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.MatrixCursor;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -28,7 +27,6 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.net.URLEncoder;
 import java.time.Instant;
-import java.util.List;
 
 /**
  * SharePoint as a source in the system file picker (DocumentsUI), through Microsoft Graph.
@@ -38,16 +36,17 @@ import java.util.List;
  * {@code new:<driveId>:<parentItemId>:<name>} for a file the picker's Save dialog created that
  * does not exist on SharePoint until the app's first save commits it.</p>
  *
- * <p>Saving does not go through {@link #openDocument} write streams: the app's SAF bridge calls
- * {@link #call} with method {@code commit}, so the upload runs synchronously and a conflict or
- * sign-in error reaches the app's save result instead of being lost on stream close.</p>
+ * <p>Saving does not go through {@link #openDocument} write streams: the ArtCraft app's SAF
+ * bridge (SafActivity) calls {@link #call} with method {@code commit}, so the upload runs
+ * synchronously and a conflict or sign-in error reaches the app's save result instead of being
+ * lost on stream close. The working copy stays in the app's own storage; the app manages it.</p>
  */
 public class SharePointProvider extends DocumentsProvider {
     private static final String TAG = "SharePointProvider";
     static final String METHOD_COMMIT = "commit";
-    /** {@code staged}: the app copied a SharePoint file to the path in {@code arg}. */
-    static final String METHOD_STAGED = "staged";
-    /** Working copies untouched since their last download or upload are deleted after this. */
+    /** {@code epoch}: how many sign-outs this app has seen; an app's copies from an older one are deleted. */
+    static final String METHOD_EPOCH = "epoch";
+    /** Downloads untouched for this long are deleted. */
     private static final long KEEP_COPIES_MS = 7L * 24 * 60 * 60 * 1000;
     private static final String HOME = "home";
     private static final String ITEM_SELECT =
@@ -64,15 +63,8 @@ public class SharePointProvider extends DocumentsProvider {
 
     @Override
     public boolean onCreate() {
-        // Launcher long-press shortcut to the account screen ("Open copied link"); the provider starts with the app.
         Context context = getContext();
-        ShortcutInfo account = new ShortcutInfo.Builder(context, "sharepoint")
-                .setShortLabel("SharePoint")
-                .setIcon(Icon.createWithResource(context, context.getApplicationInfo().icon))
-                .setIntent(new Intent(Intent.ACTION_VIEW).setClass(context, SharePointSignInActivity.class))
-                .build();
-        context.getSystemService(ShortcutManager.class).setDynamicShortcuts(List.of(account));
-        new Thread(() -> cleanCopies(context, false), "sharepoint-clean").start();
+        new Thread(() -> cleanCache(context, false), "sharepoint-clean").start();
         return true;
     }
 
@@ -85,7 +77,7 @@ public class SharePointProvider extends DocumentsProvider {
                 .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_SEARCH
                         | Root.FLAG_SUPPORTS_RECENTS)
                 .add(Root.COLUMN_TITLE, "SharePoint")
-                .add(Root.COLUMN_SUMMARY, prefs().getString("username", null))
+                .add(Root.COLUMN_SUMMARY, setUp() ? prefs().getString("username", null) : "Not set up")
                 .add(Root.COLUMN_DOCUMENT_ID, HOME)
                 .add(Root.COLUMN_ICON, c.getApplicationInfo().icon);
         return result;
@@ -279,28 +271,60 @@ public class SharePointProvider extends DocumentsProvider {
     }
 
     /**
-     * {@code commit}: upload the file at {@code arg} to the document whose URI is in extra
-     * {@code uri}. Returns {@code result}: {@code OK} or {@code ERROR: <message>}, the SAF
-     * bridge's commit contract.
+     * {@code commit}: upload the file in extra {@code file} (a read-only descriptor of the app's
+     * working copy) to the document whose URI is in extra {@code uri}. Returns {@code result}:
+     * {@code OK}, {@code REFUSED: <message>} or {@code ERROR: <message>}, the SAF bridge's commit
+     * contract, and {@code action}, a screen for the app to open (sign-in or the overwrite offer):
+     * this app runs in the background, where Android doesn't let it open one itself.
+     * {@code epoch}: returns {@code epoch} (see {@link SharePointAuth#forget}).
      */
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        if (!METHOD_COMMIT.equals(method) && !METHOD_STAGED.equals(method)) return super.call(method, arg, extras);
-        // ContentProvider.call skips the provider's permission; only this app may upload its files.
-        if (Binder.getCallingUid() != Process.myUid()) throw new SecurityException(method + " is internal");
-        if (METHOD_STAGED.equals(method)) {
-            recordCopy(getContext(), new File(arg), new File(arg).lastModified());
-            return null;
+        if (!METHOD_COMMIT.equals(method) && !METHOD_EPOCH.equals(method)) return super.call(method, arg, extras);
+        // ContentProvider.call skips the provider's permission; only apps signed with this app's
+        // key may upload through the signed-in account.
+        if (!sameSigner(getContext().getPackageManager(), Binder.getCallingUid(), Process.myUid())) {
+            throw new SecurityException(method + " is only for apps signed with the SharePoint app's key");
         }
         Bundle reply = new Bundle();
-        reply.putString("result", commit(DocumentsContract.getDocumentId(Uri.parse(extras.getString("uri"))), new File(arg)));
+        if (METHOD_EPOCH.equals(method)) {
+            reply.putLong("epoch", prefs().getLong("epoch", 0));
+            return reply;
+        }
+        File src;
+        try {
+            src = File.createTempFile("upload-", null, cacheDir());
+        } catch (java.io.IOException e) {
+            reply.putString("result", "ERROR: SharePoint could not stage the file to save: " + e.getMessage());
+            return reply;
+        }
+        try (ParcelFileDescriptor file = extras.getParcelable("file");
+             java.io.InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(file);
+             java.io.OutputStream out = new java.io.FileOutputStream(src)) {
+            SharePointGraph.copy(in, out);
+        } catch (Exception e) {
+            src.delete();
+            reply.putString("result", "ERROR: SharePoint could not read the file to save: " + e.getMessage());
+            return reply;
+        }
+        try {
+            String documentId = DocumentsContract.getDocumentId(Uri.parse(extras.getString("uri")));
+            reply.putString("result", commit(documentId, src, reply));
+            reply.putLong("epoch", prefs().getLong("epoch", 0));
+        } finally {
+            src.delete();
+        }
         return reply;
     }
 
-    private String commit(String documentId, File src) {
+    /** Whether the calling app is signed with this app's certificate. */
+    static boolean sameSigner(PackageManager pm, int callingUid, int ownUid) {
+        return pm.checkSignatures(callingUid, ownUid) == PackageManager.SIGNATURE_MATCH;
+    }
+
+    private String commit(String documentId, File src, Bundle reply) {
         String[] parts = documentId.split(":", 4);
         String itemKey = documentId;
-        long stamp = src.lastModified(); // before the upload, so a write during it stays unsynced
         try {
             SharePointGraph graph = new SharePointGraph(SharePointAuth.token(getContext()));
             String created = prefs().getString("created:" + documentId, null);
@@ -311,7 +335,7 @@ public class SharePointProvider extends DocumentsProvider {
                 itemKey = "item:" + parts[1] + ":" + item.optString("id");
                 prefs().edit().putString("created:" + documentId, itemKey).apply();
                 Uri parent = DocumentsContract.buildDocumentUri(
-                        SharePointAuth.authority(getContext()), "item:" + parts[1] + ":" + parts[2]);
+                        SharePointAuth.AUTHORITY, "item:" + parts[1] + ":" + parts[2]);
                 getContext().getContentResolver().notifyChange(parent, null);
             } else {
                 itemKey = created != null ? created : documentId;
@@ -320,17 +344,16 @@ public class SharePointProvider extends DocumentsProvider {
                 item = graph.upload("/drives/" + key[1] + "/items/" + key[2], src, etag, false);
             }
             prefs().edit().putString("etag:" + itemKey, item.optString("eTag")).remove("offered:" + itemKey).apply();
-            recordCopy(getContext(), src, stamp);
             Log.i(TAG, "Uploaded " + src.length() + " bytes to " + itemKey);
             return "OK";
         } catch (AuthenticationRequiredException e) {
-            getContext().startActivity(new Intent(getContext(), SharePointSignInActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            reply.putParcelable("action", e.getUserAction());
             return "ERROR: Sign in to SharePoint, then save again";
         } catch (SharePointGraph.GraphException e) {
             Log.e(TAG, "SharePoint upload failed", e);
             if (e.status == 412) {
-                offerOverwrite(itemKey, src);
+                PendingIntent offer = offerOverwrite(itemKey, src);
+                if (offer != null) reply.putParcelable("action", offer);
                 // REFUSED, not ERROR: retrying can't help, and each retry would reopen the offer.
                 return "REFUSED: The file changed on SharePoint since you opened it. Overwrite it, or save under a new name to keep both";
             }
@@ -342,8 +365,8 @@ public class SharePointProvider extends DocumentsProvider {
         }
     }
 
-    /** Keep the refused save and let the user replace the SharePoint version with it. */
-    private void offerOverwrite(String itemKey, File src) {
+    /** Keep the refused save; the screen that lets the user replace the SharePoint version with it, or null. */
+    private PendingIntent offerOverwrite(String itemKey, File src) {
         // Once per opened copy: an app's AutoSave would otherwise reopen the offer on every save.
         // Later refusals still say so: an app that saves through the file watcher can't show it.
         if (prefs().getBoolean("offered:" + itemKey, false)) {
@@ -351,7 +374,7 @@ public class SharePointProvider extends DocumentsProvider {
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(context,
                     "Not saved: the file changed on SharePoint. Reopen it, or Save As to keep yours.",
                     android.widget.Toast.LENGTH_LONG).show());
-            return;
+            return null;
         }
         prefs().edit().putBoolean("offered:" + itemKey, true).apply();
         File pending = new File(cacheDir(), "conflict-" + itemKey.hashCode());
@@ -360,42 +383,19 @@ public class SharePointProvider extends DocumentsProvider {
             SharePointGraph.copy(in, out);
         } catch (java.io.IOException e) {
             Log.e(TAG, "Could not keep the refused save", e);
-            return;
+            return null;
         }
-        getContext().startActivity(new Intent(getContext(), SharePointConflictActivity.class)
+        Intent intent = new Intent(getContext(), SharePointConflictActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(SharePointConflictActivity.EXTRA_ITEM, itemKey)
-                .putExtra(SharePointConflictActivity.EXTRA_FILE, pending.getPath())
-                .putExtra(SharePointConflictActivity.EXTRA_COPY, src.getPath())
-                .putExtra(SharePointConflictActivity.EXTRA_COPY_STAMP, src.lastModified()));
+                .putExtra(SharePointConflictActivity.EXTRA_FILE, pending.getPath());
+        return PendingIntent.getActivity(getContext(), itemKey.hashCode(), intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** Remember that working copy {@code copy} matched SharePoint when it was last modified at {@code stamp}. */
-    static void recordCopy(Context context, File copy, long stamp) {
-        context.getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE).edit()
-                .putLong("copy:" + copy.getPath(), stamp).apply();
-    }
-
-    /**
-     * Delete the app's copies of SharePoint files: every one when {@code all} (sign-out),
-     * otherwise only working copies and downloads untouched for {@link #KEEP_COPIES_MS} whose
-     * working copy still matches SharePoint, so an unsaved or refused save is never lost.
-     */
-    static void cleanCopies(Context context, boolean all) {
-        SharedPreferences prefs = context.getSharedPreferences(SharePointAuth.PREFS, Context.MODE_PRIVATE);
-        SharedPreferences.Editor edit = prefs.edit();
+    /** Delete this app's downloads: every one when {@code all} (sign-out), otherwise those untouched for {@link #KEEP_COPIES_MS}. */
+    static void cleanCache(Context context, boolean all) {
         long old = System.currentTimeMillis() - KEEP_COPIES_MS;
-        for (java.util.Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (!entry.getKey().startsWith("copy:")) continue;
-            File copy = new File(entry.getKey().substring("copy:".length()));
-            long modified = copy.lastModified();
-            boolean synced = entry.getValue() instanceof Long && (Long) entry.getValue() == modified;
-            if (!copy.exists() || all || (synced && modified < old)) {
-                if (copy.delete()) Log.i(TAG, "Deleted the SharePoint copy " + copy);
-                edit.remove(entry.getKey());
-            }
-        }
-        edit.apply();
         File[] cached = new File(context.getCacheDir(), "sharepoint").listFiles();
         if (cached == null) return;
         for (File file : cached) {
@@ -409,6 +409,15 @@ public class SharePointProvider extends DocumentsProvider {
         String created = prefs().getString("created:" + documentId, null);
         if (created == null) throw new FileNotFoundException("Unknown document " + documentId);
         return created;
+    }
+
+    private static boolean setUp() {
+        try {
+            SharePointConfig.read(SharePointConfig.FILE);
+            return true;
+        } catch (SharePointConfig.NotSetUp e) {
+            return false;
+        }
     }
 
     private SharePointGraph graph() throws FileNotFoundException {
