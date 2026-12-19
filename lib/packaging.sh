@@ -5,8 +5,10 @@
 embed_craft_assets() {
     # Craft fonts. The Office apps leave them out on Android: the device's /system/fonts cover
     # those scripts (templates/android/system_fonts.rs) and the faces cost 39-61 MB per APK.
+    # Set to a path with no fonts rather than unset: DeckCraft's .cargo/config.toml [env] points
+    # CRAFT_FONTS_DIR at ../craft-fonts whenever the variable is unset.
     if [[ " deckcraft gridcraft wordcraft " == *" $APP "* ]]; then
-        unset CRAFT_FONTS_DIR
+        export CRAFT_FONTS_DIR="$ROOT/build/$APP/no-craft-fonts"
         echo "  -> not embedding craft-fonts ($APP uses the Android system fonts)"
     else
         local craft_fonts_dir="$ROOT/source/craft-fonts"

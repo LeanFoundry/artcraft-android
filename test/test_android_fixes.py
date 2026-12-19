@@ -821,9 +821,13 @@ class TestCraftFontsEmbedding(unittest.TestCase):
             return res.stdout.strip(), root
 
     def test_office_apps_build_without_craft_fonts(self):
+        # Set, not unset: DeckCraft's own .cargo/config.toml [env] points CRAFT_FONTS_DIR at
+        # ../craft-fonts, and Cargo applies it whenever the variable is unset.
         for app in ("deckcraft", "gridcraft", "wordcraft"):
-            value, _ = self._craft_fonts_dir_after_embedding(app)
-            self.assertEqual(value, "unset", app)
+            value, root = self._craft_fonts_dir_after_embedding(app)
+            self.assertNotIn(value, ("unset", "", "/stale"), app)
+            self.assertFalse(Path(value).exists(), app)
+            self.assertTrue(Path(value).is_absolute(), app)
 
     def test_other_apps_still_embed_craft_fonts(self):
         value, root = self._craft_fonts_dir_after_embedding("pdfcraft")
