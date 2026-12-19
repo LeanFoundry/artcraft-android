@@ -316,9 +316,9 @@ class TestAdapters(unittest.TestCase):
         ).read_text()
 
         # Folder picker must be wired to vcRequestFolder instead of returning None
-        self.assertIn("PickRequest::Folder =>", vc_lib)
+        self.assertIn("craft::host::PickKind::Folder => self.bridge.request_folder(", vc_lib)
         self.assertIn('jni_str!("vcRequestFolder")', vc_lib)
-        self.assertNotIn("PickRequest::Folder => return None", vc_lib)
+        self.assertNotIn("PickKind::Folder => return None", vc_lib)
 
         # Save requests must never pass wildcard */* to ACTION_CREATE_DOCUMENT
         self.assertIn('"*/*".equals(mime)', vc_java)
@@ -545,8 +545,11 @@ class TestAdapters(unittest.TestCase):
 
     def test_patch_craft_libs_menu_scrolling(self):
         """Ensure patch_craft_libs replaces hover-only menu strips with scrollbars and touch drag-to-scroll."""
-        import cargo_patches
+        import sys
         import tempfile
+
+        sys.path.insert(0, str(ROOT / "lib"))
+        import cargo_patches
 
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -574,7 +577,10 @@ class TestAdapters(unittest.TestCase):
                 "    }\n"
             )
             targets_rs.write_text("            reach: size.hit.target,\n")
-            divider_rs.write_text("        divider.bar = divider.bar.intersect(rect);\n")
+            divider_rs.write_text(
+                "    pub(crate) fn column_edge(rect: Rect, edge: DockEdge, (least, most): (f32, f32), reach: f32) -> Self {\n"
+                "        divider.bar = divider.bar.intersect(rect);\n"
+            )
             tool_host_rs.write_text(
                 "        if let Some(at) = press.context {\n"
                 "            self.response.context = Some(ContextRequest { at, mods: press.mods, momentary: self.momentary, source: ContextSource::Pointer });\n"
@@ -595,7 +601,9 @@ class TestAdapters(unittest.TestCase):
             self.assertIn("craft_touch_scroll", scroll_rs.read_text())
             self.assertIn("craft_touch_scroll", hooks_rs.read_text())
             self.assertIn("reach: size.hit.target.max(44.0),", targets_rs.read_text())
-            self.assertNotIn("divider.bar.intersect(rect)", divider_rs.read_text())
+            # The bar stays inside the column, and its reach is clamped to half the column width.
+            self.assertIn("divider.bar.intersect(rect)", divider_rs.read_text())
+            self.assertIn("let reach = reach.min((rect.width() * 0.5).max(6.0));", divider_rs.read_text())
             self.assertIn("PressPhase::DragStart", tool_host_rs.read_text())
     def test_photocraft_starts_gpu_compositor_and_checks_rw_permissions(self):
         """Ensure PhotoCraft starts the GPU compositor asynchronously and checks both R/W storage permissions."""

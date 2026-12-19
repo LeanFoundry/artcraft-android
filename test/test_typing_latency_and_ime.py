@@ -120,7 +120,8 @@ class TestTypingLatencyAndImeFixes(unittest.TestCase):
         self.assertIn("fn refresh_font_links_async()", sys_fonts)
 
         saf_bridge = (ROOT / "templates" / "android" / "saf_bridge.rs").read_text(encoding="utf-8")
-        self.assertIn("if entries.is_empty()", saf_bridge)
+        # Frames only start the commit thread once; the stamp checks run on that thread.
+        self.assertIn("self.watcher.get_or_init(", saf_bridge)
         self.assertIn("STAMP_CHECK_INTERVAL", saf_bridge)
 
         gen = (ROOT / "lib" / "launcher_generator.py").read_text(encoding="utf-8")
@@ -175,10 +176,12 @@ class TestTypingLatencyAndImeFixes(unittest.TestCase):
         self.assertIn('credits.rs', about)
         self.assertIn('crate::dialogs::open(self, "about"', about)
 
-        # Topbar modifiers support v0.20 title_bar.rs + options.rs.
+        # Topbar modifiers: pinned at the end of v0.20's scrollable tab row (ribbon.rs), with
+        # their own Settings page.
         topbar = (ROOT / "lib" / "topbar_modifiers.sh").read_text(encoding="utf-8")
-        self.assertIn('chrome" / "title_bar.rs', topbar)
-        self.assertIn('RowSpec::new("general.topbarButtons"', topbar)
+        self.assertIn('ribbon_rs = ui_egui_src / "ribbon.rs"', topbar)
+        self.assertIn("fn artcraft_tab_row(", topbar)
+        self.assertIn('doc.custom_page("topbarButtons")', topbar)
 
     def test_officecraft_suite_fixes_and_egui_winit_variant_parity(self):
         # egui-winit-0.36 and egui-winit-0.34 must match egui-winit: no 60 FPS idle spin,
