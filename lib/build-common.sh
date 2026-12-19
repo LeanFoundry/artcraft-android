@@ -7,7 +7,7 @@ MODE="${1:-release}"
 shift || true
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 export GIT_LFS_SKIP_SMUDGE=1
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 cd "$ROOT"
 
 usage() {

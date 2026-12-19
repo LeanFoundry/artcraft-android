@@ -20,6 +20,17 @@ class TestToolchain(unittest.TestCase):
         res = subprocess.run([shutil.which("bash"), "-n", str(TOOLCHAIN_SCRIPT)], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
         self.assertEqual(res.returncode, 0, f"Bash syntax check failed: {res.stderr}")
 
+    def test_release_profile_targets_an_8gb_build_machine(self):
+        # Thin LTO over 4 codegen units and two jobs keep WordCraft's peak (5.3 GB) under 8 GB.
+        # Strip stays on and debug info off.
+        text = TOOLCHAIN_SCRIPT.read_text()
+        block = text[text.index("# Compilation profile") : text.index("RELEASE_DEBUG:-false}\"") + len("RELEASE_DEBUG:-false}\"")]
+        script = block + '\necho "$CARGO_PROFILE_RELEASE_LTO $CARGO_PROFILE_RELEASE_CODEGEN_UNITS $CARGO_PROFILE_RELEASE_OPT_LEVEL $CARGO_PROFILE_RELEASE_STRIP $CARGO_PROFILE_RELEASE_DEBUG"'
+        res = subprocess.run(["/usr/bin/env", "-i", shutil.which("bash"), "-c", script], capture_output=True, text=True, timeout=60, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+        self.assertEqual(res.stdout.split(), ["thin", "4", "2", "true", "false"], res.stderr)
+        for rel in ("lib/build-common.sh", "lib/packaging.sh"):
+            self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"', (ROOT / rel).read_text(), rel)
+
     def test_needs_saf(self):
         cmd = f'source "{TOOLCHAIN_SCRIPT}" && needs_saf wordcraft && ! needs_saf nonexistent_app_xyz'
         res = subprocess.run([shutil.which("bash"), "-c", cmd], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell

@@ -327,10 +327,11 @@ init_toolchain() {
         fail "Rust target is missing. Install it once with: rustup target add aarch64-linux-android"
     fi
     
-    # Compilation profile optimizations: fast builds, low memory consumption on 2-vCPU / 4GB RAM machines,
-    # and stripping leftover debug symbols to keep APK sizes minimal without slow link-time optimization (ThinLTO).
-    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-16}"
-    export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-off}"
+    # Compilation profile for an 8 GB build machine: thin LTO over 4 codegen units peaks at 5.3 GB
+    # for WordCraft's rustc (fat LTO took 12.6 GB, thin with 1 unit over 7 GB), two cargo jobs
+    # (build-common.sh), and stripped with no debug info.
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-4}"
+    export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
     export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-2}"
     export CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-true}"
     export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-false}"

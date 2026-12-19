@@ -119,7 +119,7 @@ build_native_library() {
         export CARGO_BUILD_JOBS=2
         ndk_jobs="-j 2"
     else
-        export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+        export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
         ndk_jobs="-j ${CARGO_BUILD_JOBS}"
     fi
 
