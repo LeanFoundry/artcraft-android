@@ -7,7 +7,9 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Rect;
@@ -70,6 +72,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import com.artcraft.fonts.FontPack;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -1372,8 +1375,47 @@ public final class __CLASS__ extends NativeActivity {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * Copies the optional font pack's fonts to {@code files/font-pack} (see FontPack). Runs before
+     * {@code super.onCreate}, which starts the native code, so system_fonts.rs finds the copy.
+     */
+    private void syncFontPack() {
+        try {
+            PackageManager pm = getPackageManager();
+            String wanted;
+            try {
+                PackageInfo info = pm.getPackageInfo(FontPack.PACKAGE, 0);
+                boolean sameSigner = pm.checkSignatures(getPackageName(), FontPack.PACKAGE) == PackageManager.SIGNATURE_MATCH;
+                if (!sameSigner) {
+                    ALogger.w(TAG, "Font pack " + FontPack.PACKAGE + " is signed with another key; not using it");
+                }
+                wanted = FontPack.stamp(true, sameSigner, info.getLongVersionCode(), info.lastUpdateTime);
+            } catch (PackageManager.NameNotFoundException notInstalled) {
+                wanted = null;
+            }
+            final String stamp = wanted;
+            FontPack.Source source = new FontPack.Source() {
+                private AssetManager assets() throws java.io.IOException {
+                    try {
+                        return createPackageContext(FontPack.PACKAGE, 0).getAssets();
+                    } catch (PackageManager.NameNotFoundException e) {
+                        throw new java.io.IOException(e);
+                    }
+                }
+                @Override public String[] list() throws java.io.IOException { return assets().list("fonts"); }
+                @Override public InputStream open(String name) throws java.io.IOException { return assets().open("fonts/" + name); }
+            };
+            if (FontPack.sync(new File(getFilesDir(), FontPack.DIR), stamp, source)) {
+                ALogger.i(TAG, stamp == null ? "Font pack removed" : "Font pack copied (" + stamp + ")");
+            }
+        } catch (Throwable error) {
+            ALogger.e(TAG, "Could not copy the font pack", error);
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        syncFontPack();
         super.onCreate(savedInstanceState);
         getWindow().getDecorView().setFilterTouchesWhenObscured(true);
         setupAudioRouting();

@@ -37,7 +37,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "119"
+GENERATOR_VERSION = "120"
 
 # Apps whose file picker gets the SharePoint source (see `sharepoint` below). Its Entra IDs are
 # baked into the generated Java, so they are part of the marker: a change regenerates the launcher.
@@ -4574,6 +4574,12 @@ intent_filter = {intent_filter_value}
 '''
 
     package_name = packagename if packagename else f"com.artcraft.{app}"
+    # Android 11+ package visibility for the optional font pack (templates/android/FontPack.java).
+    font_pack_query = (
+        '# The optional font pack the Activity copies fonts from (templates/android/FontPack.java).\n'
+        '[[package.metadata.android.queries]]\npackage = "com.artcraft.fonts"\n'
+        if saf else ""
+    )
     # SharePoint as a source in the system file picker (templates/android/sharepoint/): MSAL
     # sign-in plus a DocumentsProvider over Microsoft Graph. Needs the Entra app registration's
     # IDs; without them the app builds as before.
@@ -4700,7 +4706,7 @@ name = "android.permission.INTERNET"
 # cpal's AAudio backend requests the input stream only if the app opens it, but Android rejects
 # the stream without the manifest permission.
 {soundcraft_permission}
-
+{font_pack_query}
 [package.metadata.android.application]
 label = "{title}"
 # NativeActivity integrates with Android's system input method framework: the soft keyboard
@@ -4723,6 +4729,10 @@ icon = "@mipmap/ic_launcher"
         java_dir = staging_dir / "java" / Path(*pkg.split("."))
         java_dir.mkdir(parents=True, exist_ok=True)
         (java_dir / f"{saf['activity']}.java").write_text(java_src)
+        # The optional font pack's copy logic, which the Activity runs before its native code starts.
+        fonts_dir = staging_dir / "java" / "com" / "artcraft" / "fonts"
+        fonts_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / "templates" / "android" / "FontPack.java", fonts_dir / "FontPack.java")
 
     if sharepoint:
         sharepoint_dir = staging_dir / "java" / "com" / "artcraft" / "sharepoint"

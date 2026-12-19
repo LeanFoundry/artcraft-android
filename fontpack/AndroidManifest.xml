@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArtCraft Fonts: an assets-only APK (no code) whose fonts the apps copy at start.
+     See templates/android/FontPack.java. Bump versionCode when the font list changes. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.artcraft.fonts"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <application android:label="ArtCraft Fonts" android:hasCode="false" />
+</manifest>

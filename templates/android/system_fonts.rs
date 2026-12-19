@@ -35,6 +35,11 @@ const FONT_DIRS: &[&str] = &["/system/fonts", "/product/fonts"];
 /// it); without that it is simply not there, and the apps keep the fonts they have.
 const USER_FONT_DIRS: &[&str] = &["/storage/emulated/0/Fonts", "/sdcard/Fonts"];
 
+/// The optional font pack's copy (`files/font-pack`, written by the Activity from
+/// `com.artcraft.fonts`; see FontPack.java). Linked after the device's faces and before the
+/// user's own, so a font the user drops in still replaces a pack face of the same file name.
+static FONT_PACK_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 /// The names a desktop system's fonts are known by, and the script whose face stands for them.
 ///
 /// An app that looks for an *installed* face **by name** — PdfCraft's last-resort interface font
@@ -592,17 +597,23 @@ fn link_fonts(dir: &Path) -> usize {
     // Each source once. `/sdcard/Fonts` and `/storage/emulated/0/Fonts` are the same folder, and
     // a second walk would link every file of it twice — and count them twice.
     let mut visited = std::collections::HashSet::new();
-    for (index, source) in FONT_DIRS.iter().chain(USER_FONT_DIRS.iter()).enumerate() {
-        let from_user = index >= FONT_DIRS.len();
-        if !visited.insert(
-            std::fs::canonicalize(source).unwrap_or_else(|_| PathBuf::from(source)),
-        ) {
+    let sources = FONT_DIRS
+        .iter()
+        .map(|dir| (PathBuf::from(dir), false))
+        .chain(FONT_PACK_DIR.get().map(|dir| (dir.clone(), false)))
+        .chain(USER_FONT_DIRS.iter().map(|dir| (PathBuf::from(dir), true)));
+    for (source, from_user) in sources {
+        if !visited.insert(std::fs::canonicalize(&source).unwrap_or_else(|_| source.clone())) {
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(source) else { continue };
+        let Ok(entries) = std::fs::read_dir(&source) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
             let Some(name) = path.file_name() else { continue };
+            // The font pack's `.stamp` and other hidden files are not fonts.
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
             let link = dir.join(name);
             if path.is_dir() {
                 // A subfolder: linked whole, so the scanners walk into it.
@@ -978,6 +989,7 @@ pub fn install_font_env(app: &android_activity::AndroidApp) {
         // `/system/fonts`), and the point of this one is that it also has room for the user's own
         // folder, which a link to a read-only system folder could never have.
         let root = home.join(".fonts");
+        let _ = FONT_PACK_DIR.set(base.join("font-pack"));
         let state = user_font_state();
         let linked = link_fonts(&root);
         for alias in [home.join(".local/share/fonts"), base.join("fonts")] {
@@ -1004,9 +1016,12 @@ pub fn install_font_env(app: &android_activity::AndroidApp) {
     }
     // Written on every start, not only the first: the list of folders grows (the user's own font
     // folder was added later), and a stale file would keep the apps from seeing the new ones.
+    let pack_dir = base.join("font-pack");
     let dirs: String = FONT_DIRS
         .iter()
-        .chain(USER_FONT_DIRS.iter())
+        .map(|dir| dir.to_string())
+        .chain(std::iter::once(pack_dir.display().to_string()))
+        .chain(USER_FONT_DIRS.iter().map(|dir| dir.to_string()))
         .map(|dir| format!("<dir>{dir}</dir>"))
         .chain(std::iter::once(format!("<dir>{}</dir>", named_dir.display())))
         .collect();

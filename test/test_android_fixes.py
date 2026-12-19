@@ -830,5 +830,74 @@ class TestCraftFontsEmbedding(unittest.TestCase):
         self.assertEqual(value, str(root / "source" / "craft-fonts"))
 
 
+FONT_PACK_HARNESS = r"""
+import com.artcraft.fonts.FontPack;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+public class Harness {
+    static Map<String, String> pack = new TreeMap<>();
+    static FontPack.Source source = new FontPack.Source() {
+        public String[] list() { return pack.keySet().toArray(new String[0]); }
+        public InputStream open(String n) { return new ByteArrayInputStream(pack.get(n).getBytes()); }
+    };
+    static String ls(File d) {
+        String[] n = d.list();
+        if (n == null) return "-";
+        Arrays.sort(n);
+        return String.join(",", n);
+    }
+    public static void main(String[] a) throws Exception {
+        File dir = new File(a[0], "font-pack");
+        System.out.println(FontPack.stamp(false, true, 1, 5) + " " + FontPack.stamp(true, false, 1, 5) + " " + FontPack.stamp(true, true, 1, 5));
+        pack.put("A.ttf", "a1"); pack.put("B.ttf", "b1");
+        System.out.println(FontPack.sync(dir, "1:5", source) + " " + ls(dir));
+        System.out.println(FontPack.sync(dir, "1:5", source) + " " + ls(dir));
+        pack.remove("B.ttf"); pack.put("A.ttf", "a2");
+        System.out.println(FontPack.sync(dir, "2:9", source) + " " + ls(dir) + " " + new String(Files.readAllBytes(new File(dir, "A.ttf").toPath())));
+        System.out.println(FontPack.sync(dir, null, source) + " " + ls(dir));
+        System.out.println(FontPack.sync(dir, null, source) + " " + ls(dir));
+    }
+}
+"""
+
+
+class TestFontPack(unittest.TestCase):
+    def test_copies_only_a_same_signer_pack_and_only_when_it_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            (src / "com" / "artcraft" / "fonts").mkdir(parents=True)
+            shutil.copy(ROOT / "templates" / "android" / "FontPack.java", src / "com" / "artcraft" / "fonts")
+            (src / "Harness.java").write_text(FONT_PACK_HARNESS)
+            out = Path(tmp) / "classes"
+            javac = subprocess.run([shutil.which("javac"), "-J-Xmx256m", "-d", str(out), "-sourcepath", str(src), str(src / "Harness.java")], capture_output=True, text=True, timeout=120, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(javac.returncode, 0, javac.stderr)
+            run = subprocess.run([shutil.which("java"), "-Xmx128m", "-cp", str(out), "Harness", tmp], capture_output=True, text=True, timeout=120, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(
+                run.stdout.splitlines(),
+                [
+                    "null null 1:5",  # not installed / other signer: no pack
+                    "true .stamp,A.ttf,B.ttf",  # first copy
+                    "false .stamp,A.ttf,B.ttf",  # unchanged pack: no copy
+                    "true .stamp,A.ttf a2",  # updated pack: fresh copy, removed font gone
+                    "true ",  # pack uninstalled: copy removed
+                    "false ",
+                ],
+            )
+
+    def test_the_activity_syncs_the_pack_before_native_code_starts(self):
+        activity = (ROOT / "templates" / "android" / "SafActivity.java").read_text()
+        on_create = _between(activity, "protected void onCreate(Bundle savedInstanceState) {", "super.onCreate(savedInstanceState);")
+        self.assertIn("syncFontPack();", on_create)
+        self.assertIn("checkSignatures(getPackageName(), FontPack.PACKAGE)", activity)
+        fonts = (ROOT / "templates" / "android" / "system_fonts.rs").read_text()
+        self.assertIn('"font-pack"', fonts)
+        generator = (ROOT / "lib" / "launcher_generator.py").read_text()
+        self.assertIn('package = "com.artcraft.fonts"', generator)
+        self.assertIn('"FontPack.java"', generator)
+
+
 if __name__ == "__main__":
     unittest.main()

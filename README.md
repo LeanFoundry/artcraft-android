@@ -189,6 +189,7 @@ App names are passed as command-line flags, such as `-photocraft` or `-vectorcra
 
 #### Suite Dashboard
 - **ArtCraft Launcher** (`bash build-launcher.sh`): Centralized Android dashboard for discovering, managing, launching, and updating ArtCraft apps
+- **ArtCraft Fonts** (`bash build-fontpack.sh`): Optional font pack (`com.artcraft.fonts`) with the Office-compatible Carlito, Caladea and Liberation faces and the Noto symbol fonts. Apps signed with the same key use its fonts; sign it with the apps' key (`ARTCRAFT_KEYSTORE_FILE`, `ARTCRAFT_KEYSTORE_PASSWORD_FILE`, `ARTCRAFT_KEY_ALIAS`)
 
 For external community applications distributed through the launcher catalog, see [`docs/ported-apps.md`](docs/ported-apps.md).
 
