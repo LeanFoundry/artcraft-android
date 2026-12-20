@@ -33,12 +33,13 @@ The tenant admin registers an Android platform for package `com.artcraft.sharepo
 
 ### Smaller Office apps
 
-| App | Upstream | This fork | Why |
+| APK | Upstream v0.7.5 | This fork | Smaller by |
 | --- | --- | --- | --- |
-| DeckCraft APK | 126 MB | 60 MB | no embedded craft-fonts (81 faces) |
-| WordCraft native code | 112 MB | 68 MB | optimised for size (`opt-level="s"`); its page layout keeps `opt-level=2` |
+| DeckCraft | 197.6 MB | 49.9 MB | 75% |
+| GridCraft | 117.8 MB | 49.8 MB | 58% |
+| WordCraft | 258.0 MB | 121.5 MB | 53% |
 
-GridCraft and WordCraft also build without craft-fonts.
+The fork's sizes are its GitHub Actions builds of 2026-12-20. The Office apps no longer embed the ArtCraft font collection; they use Android's system fonts or the font pack. Release builds use link-time optimisation, and WordCraft is also compiled for size (`opt-level="s"`), except its page layout, which keeps `opt-level=2`.
 
 ### Build changes
 
