@@ -21,15 +21,28 @@ class TestToolchain(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"Bash syntax check failed: {res.stderr}")
 
     def test_release_profile_targets_an_8gb_build_machine(self):
-        # Thin LTO over 4 codegen units and two jobs keep WordCraft's peak (5.3 GB) under 8 GB.
+        # Optimised for size: WordCraft's code drops from 112 MB to 68 MB. Thin LTO over 4 codegen
+        # units and two jobs keep its peak (3.5 GB) under 8 GB.
         # Strip stays on and debug info off.
         text = TOOLCHAIN_SCRIPT.read_text()
         block = text[text.index("# Compilation profile") : text.index("RELEASE_DEBUG:-false}\"") + len("RELEASE_DEBUG:-false}\"")]
         script = block + '\necho "$CARGO_PROFILE_RELEASE_LTO $CARGO_PROFILE_RELEASE_CODEGEN_UNITS $CARGO_PROFILE_RELEASE_OPT_LEVEL $CARGO_PROFILE_RELEASE_STRIP $CARGO_PROFILE_RELEASE_DEBUG"'
         res = subprocess.run(["/usr/bin/env", "-i", shutil.which("bash"), "-c", script], capture_output=True, text=True, timeout=60, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
-        self.assertEqual(res.stdout.split(), ["thin", "4", "2", "true", "false"], res.stderr)
+        self.assertEqual(res.stdout.split(), ["thin", "4", "s", "true", "false"], res.stderr)
         for rel in ("lib/build-common.sh", "lib/packaging.sh"):
             self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"', (ROOT / rel).read_text(), rel)
+
+    def test_wordcraft_layout_keeps_the_speed_profile(self):
+        # Cargo's environment variables can't name a package, so the override goes on the command line.
+        packaging = ROOT / "lib" / "packaging.sh"
+        def args(app):
+            cmd = f'source "{packaging}"; APP={app}; release_profile_args'
+            res = subprocess.run([shutil.which("bash"), "-c", cmd], capture_output=True, text=True, timeout=60, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            return res.stdout.split()
+        self.assertEqual(args("wordcraft"), ["--config", "profile.release.package.wordcraft-layout.opt-level=2"])
+        self.assertEqual(args("deckcraft"), [])
+        text = packaging.read_text()
+        self.assertEqual(text.count("build --release $ndk_jobs $(release_profile_args)"), 2)
 
     def test_needs_saf(self):
         cmd = f'source "{TOOLCHAIN_SCRIPT}" && needs_saf wordcraft && ! needs_saf nonexistent_app_xyz'

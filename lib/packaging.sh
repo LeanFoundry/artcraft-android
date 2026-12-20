@@ -78,6 +78,14 @@ embed_craft_assets() {
     fi
 }
 
+# Per-package profile overrides, which Cargo's environment variables can't name. WordCraft's page
+# layout runs on every edit, so it keeps the speed profile.
+release_profile_args() {
+    if [[ "$APP" == "wordcraft" ]]; then
+        echo "--config profile.release.package.wordcraft-layout.opt-level=2"
+    fi
+}
+
 build_native_library() {
     # Generate AndroidManifest.xml, themes.xml and Gradle project
     echo "  -> generating AndroidManifest.xml, the theme resource and the Gradle project"
@@ -129,7 +137,7 @@ build_native_library() {
         local ndk_package="$APP-android"
         local ndk_manifest="$ROOT/$SRC/Cargo.toml"
         if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs $(release_profile_args) -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Release native build failed. Log: $ROOT/$LOG"
             fi
         else
@@ -139,7 +147,7 @@ build_native_library() {
         fi
     else
         if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs $(release_profile_args) 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Release native build failed. Log: $ROOT/$LOG"
             fi
         else
