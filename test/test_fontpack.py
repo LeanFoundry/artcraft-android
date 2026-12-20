@@ -56,5 +56,14 @@ class TestFontPack(unittest.TestCase):
                 fontpack.stage(entries[:1], cache, assets)
 
 
+    def test_sdk_comes_from_android_home_like_the_other_builds(self):
+        # CI's SDK lives at $ANDROID_HOME; the repo's android-sdk/ is only the local fallback.
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"ANDROID_HOME": "/opt/sdk"}):
+            self.assertEqual(fontpack.android_sdk(Path("/repo")), Path("/opt/sdk"))
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(fontpack.android_sdk(Path("/repo")), Path("/repo/android-sdk"))
+
+
 if __name__ == "__main__":
     unittest.main()

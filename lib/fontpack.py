@@ -9,6 +9,7 @@ Usage: fontpack.py ROOT KEYSTORE PASSWORD_FILE ALIAS
 """
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - runs the SDK's build tools with argv lists, never a shell
@@ -82,11 +83,16 @@ def stage(entries, cache, assets):
             tar.close()
 
 
+def android_sdk(root):
+    """$ANDROID_HOME as build-sharepoint.sh uses it; the repo's android-sdk/ when unset."""
+    return Path(os.environ.get("ANDROID_HOME") or root / "android-sdk")
+
+
 def main(argv):
     if len(argv) != 5:
         raise SystemExit(__doc__)
     root, keystore, password_file, alias = Path(argv[1]), argv[2], argv[3], argv[4]
-    sdk = Path(root / "android-sdk")
+    sdk = android_sdk(root)
     tools = sorted((sdk / "build-tools").iterdir())[-1]
     android_jar = sorted((sdk / "platforms").iterdir())[-1] / "android.jar"
     manifest = root / "fontpack" / "AndroidManifest.xml"
