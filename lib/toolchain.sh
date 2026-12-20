@@ -327,13 +327,12 @@ init_toolchain() {
         fail "Rust target is missing. Install it once with: rustup target add aarch64-linux-android"
     fi
     
-    # Compilation profile for an 8 GB build machine: optimised for size (WordCraft's code drops from
-    # 112 MB to 68 MB; packaging.sh keeps its layout crate at opt-level 2), thin LTO over 4 codegen
-    # units peaks at 3.5 GB for WordCraft's rustc (fat LTO took 12.6 GB, thin with 1 unit over 7 GB
-    # at opt-level 2), two cargo jobs (build-common.sh), and stripped with no debug info.
+    # Compilation profile for an 8 GB build machine: thin LTO over 4 codegen units peaks at 5.3 GB
+    # for WordCraft's rustc (fat LTO took 12.6 GB, thin with 1 unit over 7 GB), two cargo jobs
+    # (build-common.sh), and stripped with no debug info.
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-4}"
     export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
-    export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-s}"
+    export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-2}"
     export CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-true}"
     export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-false}"
     
