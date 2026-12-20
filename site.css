@@ -131,7 +131,7 @@ pre code { font-size: .85rem; }
 .row { display: grid; grid-template-columns: 11rem 1fr; gap: 1rem; align-items: center; padding: .5rem 0; }
 .row .label { font-weight: 600; font-size: .95rem; }
 .bars { display: grid; gap: 2px; }
-.bar { height: 22px; width: calc((100% - 5.5rem) * var(--v) / 126); min-width: 4px; border-radius: 0 4px 4px 0; position: relative; cursor: default; }
+.bar { height: 22px; width: calc((100% - 5.5rem) * var(--v) / 258); min-width: 4px; border-radius: 0 4px 4px 0; position: relative; cursor: default; }
 .bar b { position: absolute; left: calc(100% + .5rem); top: 50%; transform: translateY(-50%); font-weight: 500; font-size: .9rem; color: var(--ink); white-space: nowrap; }
 .sizes figcaption { color: var(--muted); font-size: .9rem; margin-top: .75rem; }
 .table-view { margin-top: .75rem; font-size: .9rem; }

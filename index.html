@@ -99,33 +99,41 @@
 
 <section id="smaller">
   <h2>Smaller Office apps</h2>
-  <p>The Office apps no longer embed the ArtCraft font collection; they use Android's system fonts or the optional <a href="#fonts">font pack</a>. WordCraft's code is also compiled for size, except its page layout, which runs on every keystroke and keeps full speed.</p>
+  <p>The Office apps no longer embed the ArtCraft font collection; they use Android's system fonts or the optional <a href="#fonts">font pack</a>. Release builds use link-time optimisation, and WordCraft's code is also compiled for size, except its page layout, which runs on every keystroke and keeps full speed.</p>
   <figure class="sizes" aria-labelledby="sizes-cap">
-    <div class="legend" aria-hidden="true"><span class="key up"></span>Upstream <span class="key fork"></span>This fork</div>
+    <div class="legend" aria-hidden="true"><span class="key up"></span>Upstream v0.7.5 <span class="key fork"></span>This fork</div>
     <div class="chart" role="list">
       <div class="row" role="listitem">
-        <span class="label">DeckCraft APK</span>
+        <span class="label">DeckCraft</span>
         <div class="bars">
-          <div class="bar up" style="--v:126" tabindex="0" data-tip="Upstream DeckCraft APK: 126 MB"><b>126 MB</b></div>
-          <div class="bar fork" style="--v:60" tabindex="0" data-tip="Fork DeckCraft APK: 60 MB, 52% smaller"><b>60 MB</b></div>
+          <div class="bar up" style="--v:197.6" tabindex="0" data-tip="Upstream DeckCraft APK: 197.6 MB"><b>197.6 MB</b></div>
+          <div class="bar fork" style="--v:49.9" tabindex="0" data-tip="Fork DeckCraft APK: 49.9 MB, 75% smaller"><b>49.9 MB</b></div>
         </div>
       </div>
       <div class="row" role="listitem">
-        <span class="label">WordCraft native code</span>
+        <span class="label">GridCraft</span>
         <div class="bars">
-          <div class="bar up" style="--v:112" tabindex="0" data-tip="Upstream WordCraft native code: 112 MB"><b>112 MB</b></div>
-          <div class="bar fork" style="--v:68" tabindex="0" data-tip="Fork WordCraft native code: 68 MB, 39% smaller"><b>68 MB</b></div>
+          <div class="bar up" style="--v:117.8" tabindex="0" data-tip="Upstream GridCraft APK: 117.8 MB"><b>117.8 MB</b></div>
+          <div class="bar fork" style="--v:49.8" tabindex="0" data-tip="Fork GridCraft APK: 49.8 MB, 58% smaller"><b>49.8 MB</b></div>
+        </div>
+      </div>
+      <div class="row" role="listitem">
+        <span class="label">WordCraft</span>
+        <div class="bars">
+          <div class="bar up" style="--v:258.0" tabindex="0" data-tip="Upstream WordCraft APK: 258.0 MB"><b>258.0 MB</b></div>
+          <div class="bar fork" style="--v:121.5" tabindex="0" data-tip="Fork WordCraft APK: 121.5 MB, 53% smaller"><b>121.5 MB</b></div>
         </div>
       </div>
     </div>
-    <figcaption id="sizes-cap">Measured on local builds in December 2026, before the GitHub Actions release builds. GridCraft also drops the embedded fonts.</figcaption>
+    <figcaption id="sizes-cap">APK sizes. The fork's are its GitHub Actions builds of 20 December 2026.</figcaption>
     <details class="table-view">
       <summary>Show as a table</summary>
       <table>
-        <thead><tr><th scope="col">What</th><th scope="col">Upstream</th><th scope="col">This fork</th></tr></thead>
+        <thead><tr><th scope="col">APK</th><th scope="col">Upstream v0.7.5</th><th scope="col">This fork</th></tr></thead>
         <tbody>
-          <tr><th scope="row">DeckCraft APK</th><td>126 MB</td><td>60 MB</td></tr>
-          <tr><th scope="row">WordCraft native code</th><td>112 MB</td><td>68 MB</td></tr>
+          <tr><th scope="row">DeckCraft</th><td>197.6 MB</td><td>49.9 MB</td></tr>
+          <tr><th scope="row">GridCraft</th><td>117.8 MB</td><td>49.8 MB</td></tr>
+          <tr><th scope="row">WordCraft</th><td>258.0 MB</td><td>121.5 MB</td></tr>
         </tbody>
       </table>
     </details>
