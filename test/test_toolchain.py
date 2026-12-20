@@ -31,6 +31,17 @@ class TestToolchain(unittest.TestCase):
         for rel in ("lib/build-common.sh", "lib/packaging.sh"):
             self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"', (ROOT / rel).read_text(), rel)
 
+    def test_ci_builds_use_fat_lto_with_one_codegen_unit(self):
+        # GitHub's 16 GB runners can afford what the 8 GB profile avoids (WordCraft reached 12.6 GB
+        # locally), and the longer link needs a longer timeout than the old 55 minutes.
+        workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text()
+        step = workflow[workflow.index("- name: Build ${{ matrix.app }} APK") : workflow.index("run: |", workflow.index("- name: Build ${{ matrix.app }} APK"))]
+        self.assertIn('CARGO_PROFILE_RELEASE_LTO: "fat"', step)
+        self.assertIn('CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"', step)
+        self.assertIn('CARGO_BUILD_JOBS: "4"', step)
+        self.assertIn("timeout-minutes: 170", step)
+        self.assertIn("timeout-minutes: 180", workflow)
+
     def test_wordcraft_alone_is_optimised_for_size(self):
         # Cargo's environment variables can't name a package, so the override goes on the command line.
         packaging = ROOT / "lib" / "packaging.sh"
