@@ -52,12 +52,13 @@ flowchart TD
      - `[build: wordcraft, filmcraft]` — Builds WordCraft and FilmCraft.
      - `[build: launcher]` — Builds only the ArtCraft Launcher.
      - `[build: wordcraft, launcher]` — Builds WordCraft and the ArtCraft Launcher.
+     - `[ci: sharepoint]` — Builds only the SharePoint app and font pack (any other selection builds them too).
      - `[skip ci]`, `[ci skip]`, or `[build: none]` — Skips all build matrix and packaging jobs completely.
 2. **Push to Tags (`tags: ['**']`):**
    When pushing semantic release tags (e.g. `v1`, `v0.2.0`), triggers the full matrix build and publishes an official GitHub Release with all compiled APKs.
 3. **Manual Dispatch (`workflow_dispatch`):**
    Allows manual runs from the GitHub Actions UI with custom parameters:
-   - `apps`: Specific apps to build (comma or space separated, e.g. `wordcraft, filmcraft`; or `all` to build everything).
+   - `apps`: Specific apps to build (comma or space separated, e.g. `wordcraft, filmcraft`; `sharepoint` for the SharePoint app and font pack alone; or `all` to build everything).
    - `build_launcher`: Boolean checkbox to build the ArtCraft Launcher APK (default: `true`).
    - `mode`: `release` (default, optimized) or `debug` (faster build, larger binary).
    - `source_version`: `stable` (default, latest release tags) or `main` (bleeding-edge rolling upstream commits).
@@ -65,9 +66,10 @@ flowchart TD
 
 ### Execution Lifecycle
 A preliminary `prepare` job dynamically evaluates inputs and commit messages before spinning up build runners:
-1. `prepare`: Parses inputs or commit message directives, outputs a dynamic matrix JSON array (`apps`), `has_apps`, and `build_launcher`.
+1. `prepare`: Parses inputs or commit message directives, outputs a dynamic matrix JSON array (`apps`), `has_apps`, `build_launcher` and `build_extras`.
 2. `build`: Matrix jobs run only for the target apps selected by `prepare`.
 3. `build-launcher`: Runs only if requested (`build_launcher == 'true'`).
+   `build-extras`: Builds the SharePoint app and font pack when anything is built (`build_extras == 'true'`).
 4. `bundle`: Downloads and bundles all built APKs into `artcraft-all-apks`.
 
 ### Concurrency Control

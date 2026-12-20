@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import shutil
+import tempfile
 import subprocess  # nosec B404 - test harness runs trusted local tools, always with shell=False
 import unittest
 
@@ -83,6 +84,27 @@ class TestToolchain(unittest.TestCase):
         bundle = workflow[workflow.index("\n  bundle:") :]
         self.assertIn("needs: [prepare, build, build-launcher, build-extras]", bundle)
         self.assertIn('EXTRAS_RESULT" != "success"', bundle)
+
+    def test_ci_can_build_the_sharepoint_app_alone(self):
+        # "sharepoint" in a dispatch's apps or a commit's [ci: ...] builds the SharePoint app and
+        # font pack without any Office app or the launcher.
+        workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text()
+        script = workflow[workflow.index("python3 - <<'PY'\n") + len("python3 - <<'PY'\n") :]
+        script = "\n".join(line[10:] for line in script[: script.index("\n          PY\n")].splitlines())
+
+        def targets(**env):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "github_output"
+                subprocess.run([shutil.which("python3"), "-c", script], env={"GITHUB_OUTPUT": str(out), **env}, check=True, capture_output=True, shell=False)  # nosec B603 -- the workflow's own script, argv list, no shell
+                values = dict(line.split("=", 1) for line in out.read_text().splitlines())
+            return values["has_apps"], values["build_launcher"], values["build_extras"]
+
+        self.assertEqual(targets(EVENT_NAME="workflow_dispatch", INPUT_APPS="sharepoint", INPUT_LAUNCHER="true"), ("false", "false", "true"))
+        self.assertEqual(targets(EVENT_NAME="push", COMMIT_MSG="fix [ci: sharepoint]"), ("false", "false", "true"))
+        self.assertEqual(targets(EVENT_NAME="push", COMMIT_MSG="fix [ci: deckcraft]"), ("true", "false", "true"))
+        self.assertEqual(targets(EVENT_NAME="push", COMMIT_MSG="docs [ci: none]"), ("false", "false", "false"))
+        self.assertIn("if: needs.prepare.outputs.build_extras == 'true'", workflow[workflow.index("\n  build-extras:") :])
+        self.assertIn("&& needs.prepare.outputs.build_extras == 'true'\n", workflow[workflow.index("\n  bundle:") :])
 
 
 if __name__ == "__main__":
