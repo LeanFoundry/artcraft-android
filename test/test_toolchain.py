@@ -36,7 +36,8 @@ class TestToolchain(unittest.TestCase):
         # locally), and the longer link needs a longer timeout than the old 55 minutes.
         workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text()
         step = workflow[workflow.index("- name: Build ${{ matrix.app }} APK") : workflow.index("run: |", workflow.index("- name: Build ${{ matrix.app }} APK"))]
-        self.assertIn('CARGO_PROFILE_RELEASE_LTO: "fat"', step)
+        # WordCraft's fat-LTO link was killed on the runner (run 50645486470), so it alone uses thin LTO.
+        self.assertIn("CARGO_PROFILE_RELEASE_LTO: ${{ matrix.app == 'wordcraft' && 'thin' || 'fat' }}", step)
         self.assertIn('CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"', step)
         self.assertIn('CARGO_BUILD_JOBS: "4"', step)
         self.assertIn("timeout-minutes: 170", step)

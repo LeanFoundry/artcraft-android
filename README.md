@@ -42,7 +42,7 @@ GridCraft and WordCraft also build without craft-fonts.
 
 ### Build changes
 
-- Releases are built by GitHub Actions with fat LTO over one codegen unit. Local builds keep thin LTO over 4 units, which peaks at 5.3 GB for WordCraft on an 8 GB machine.
+- Releases are built by GitHub Actions with fat LTO over one codegen unit; WordCraft uses thin LTO, since its fat-LTO link ran out of the runner's memory. Local builds keep thin LTO over 4 units, which peaks at 5.3 GB for WordCraft on an 8 GB machine.
 - `ARTCRAFT_KEYSTORE_FILE`, `ARTCRAFT_KEYSTORE_PASSWORD_FILE` and `ARTCRAFT_KEY_ALIAS` sign with your own key instead of the repo's public `keys/artcraft-builder.jks`.
 - Each local release build is versioned `<upstream>.<n>` (0.21.0.1, 0.21.0.2, …), so it installs over the previous one.
 - File picker fixes: reopening a file no longer pushes the fresh copy back as an edit, and saves reach their destination without waiting for the next touch.
