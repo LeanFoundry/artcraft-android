@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArtCraft Android with SharePoint: LeanFoundry fork</title>
+<meta name="description" content="A fork of the unofficial ArtCraft Android port: open SharePoint files in DeckCraft, WordCraft and GridCraft and save them back.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wdth,wght@0,75..100,400..700;1,75..100,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<button class="nav-toggle" aria-controls="nav" aria-expanded="true" aria-label="Contents">
+  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+</button>
+
+<nav id="nav" aria-label="Contents">
+  <a class="brand" href="#top">ArtCraft Android<span>LeanFoundry fork</span></a>
+  <ul>
+    <li><a href="#sharepoint">SharePoint</a>
+      <ul>
+        <li><a href="#round-trip">A file's round trip</a></li>
+        <li><a href="#conflicts">When the file changed</a></li>
+        <li><a href="#limits">What it doesn't do</a></li>
+      </ul>
+    </li>
+    <li><a href="#smaller">Smaller Office apps</a></li>
+    <li><a href="#fonts">Font pack</a></li>
+    <li><a href="#install">Install</a></li>
+    <li><a href="#admins">For IT admins</a></li>
+    <li><a href="#build">Build from source</a></li>
+    <li><a href="#upstream">Upstream and license</a></li>
+  </ul>
+  <p class="nav-foot"><a href="https://github.com/LeanFoundry/artcraft-android">GitHub repository</a></p>
+</nav>
+
+<main id="main">
+<header id="top" class="hero">
+  <h1>Open SharePoint files in ArtCraft on Android, and save them back.</h1>
+  <p class="lede">This fork of the unofficial <a href="https://github.com/MostafaXS1/artcraft-android">ArtCraft Android port</a> puts your company's SharePoint in Android's file picker. DeckCraft, WordCraft and GridCraft open presentations, documents and spreadsheets from it, and every save goes back to SharePoint.</p>
+  <p class="actions">
+    <a class="btn primary" href="https://github.com/LeanFoundry/artcraft-android/releases">Download the APKs</a>
+    <a class="btn" href="#admins">Set it up for your company</a>
+  </p>
+
+  <figure class="trip" id="round-trip" aria-labelledby="trip-cap">
+    <svg viewBox="0 30 1000 230" role="img" aria-labelledby="trip-title trip-desc">
+      <title id="trip-title">A file's round trip</title>
+      <desc id="trip-desc">A SharePoint file is picked in Android's file picker, opens in DeckCraft, and each save is uploaded back to SharePoint as a new version.</desc>
+      <path id="track" class="track" d="M110 110 H890 C960 110 960 230 890 230 H110 C40 230 40 110 110 110 Z"/>
+      <g class="station" transform="translate(110 110)">
+        <circle r="13"/><text y="-50">SharePoint</text><text class="sub" y="-26">Your library</text>
+      </g>
+      <g class="station" transform="translate(370 110)">
+        <circle r="13"/><text y="-50">File picker</text><text class="sub" y="-26">ArtCraft SharePoint</text>
+      </g>
+      <g class="station" transform="translate(630 110)">
+        <circle r="13"/><text y="-50">DeckCraft</text><text class="sub" y="-26">or WordCraft, GridCraft</text>
+      </g>
+      <g class="station" transform="translate(890 110)">
+        <circle r="13"/><text y="-50">Save</text><text class="sub" y="-26">Ctrl+S or AutoSave</text>
+      </g>
+      <g class="dir" aria-hidden="true">
+        <path d="M234 102 l10 8 l-10 8"/><path d="M494 102 l10 8 l-10 8"/><path d="M754 102 l10 8 l-10 8"/>
+        <path d="M506 222 l-10 8 l10 8"/>
+      </g>
+      <text class="return" x="500" y="177">Uploaded as a new version of the same file</text>
+      <g class="doc" aria-hidden="true">
+        <path d="M-11 -14 h15 l7 7 v21 h-22 z"/><path class="fold" d="M4 -14 v7 h7"/>
+      </g>
+    </svg>
+    <figcaption id="trip-cap">Office's "Open in app" links take the same route: <code>ms-powerpoint:</code> opens DeckCraft, <code>ms-word:</code> WordCraft and <code>ms-excel:</code> GridCraft.</figcaption>
+  </figure>
+</header>
+
+<section id="sharepoint">
+  <h2>SharePoint in the file picker</h2>
+  <p>ArtCraft SharePoint is a small, separate app. Once you sign in, your sites and document libraries appear in Android's file picker next to local storage and other cloud drives. Any ArtCraft app signed with the same key can open a file from there and save it back.</p>
+  <ul class="facts">
+    <li><strong>Your company's sign-in.</strong> Microsoft's own sign-in library handles the login, so your tenant's MFA and Conditional Access rules apply.</li>
+    <li><strong>Links open too.</strong> Share a SharePoint link to the app, tap an Office "Open in app" link, or paste a link on the account screen.</li>
+    <li><strong>One sign-in for every app.</strong> The Office apps carry no Microsoft libraries and no company settings; only ArtCraft SharePoint signs in.</li>
+    <li><strong>Copies don't pile up.</strong> Local copies are deleted when you sign out, and copies untouched for 7 days are deleted at start.</li>
+  </ul>
+
+  <h3 id="conflicts">When the file changed on SharePoint</h3>
+  <p>If someone saved the file on SharePoint after you opened it, your save is refused rather than silently replacing their work. The app then asks whether to overwrite their version with yours. It asks once per opened copy, so AutoSave doesn't bring the question back on every save. A later refused save shows a short notice instead.</p>
+
+  <h3 id="limits">What it doesn't do</h3>
+  <ul class="facts quiet">
+    <li><strong>No live co-editing.</strong> You edit a copy; nobody sees your changes until you save, and you don't see theirs.</li>
+    <li><strong>Whole-file saves.</strong> Each save uploads the full file as a new SharePoint version.</li>
+    <li><strong>Sign-in needs your IT admin.</strong> The app only signs in to a tenant that registered it. See <a href="#admins">For IT admins</a>.</li>
+  </ul>
+</section>
+
+<section id="smaller">
+  <h2>Smaller Office apps</h2>
+  <p>The Office apps no longer embed the ArtCraft font collection; they use Android's system fonts or the optional <a href="#fonts">font pack</a>. WordCraft's code is also compiled for size, except its page layout, which runs on every keystroke and keeps full speed.</p>
+  <figure class="sizes" aria-labelledby="sizes-cap">
+    <div class="legend" aria-hidden="true"><span class="key up"></span>Upstream <span class="key fork"></span>This fork</div>
+    <div class="chart" role="list">
+      <div class="row" role="listitem">
+        <span class="label">DeckCraft APK</span>
+        <div class="bars">
+          <div class="bar up" style="--v:126" tabindex="0" data-tip="Upstream DeckCraft APK: 126 MB"><b>126 MB</b></div>
+          <div class="bar fork" style="--v:60" tabindex="0" data-tip="Fork DeckCraft APK: 60 MB, 52% smaller"><b>60 MB</b></div>
+        </div>
+      </div>
+      <div class="row" role="listitem">
+        <span class="label">WordCraft native code</span>
+        <div class="bars">
+          <div class="bar up" style="--v:112" tabindex="0" data-tip="Upstream WordCraft native code: 112 MB"><b>112 MB</b></div>
+          <div class="bar fork" style="--v:68" tabindex="0" data-tip="Fork WordCraft native code: 68 MB, 39% smaller"><b>68 MB</b></div>
+        </div>
+      </div>
+    </div>
+    <figcaption id="sizes-cap">Measured on local builds in December 2026, before CI's fat-LTO builds. GridCraft also drops the embedded fonts.</figcaption>
+    <details class="table-view">
+      <summary>Show as a table</summary>
+      <table>
+        <thead><tr><th scope="col">What</th><th scope="col">Upstream</th><th scope="col">This fork</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">DeckCraft APK</th><td>126 MB</td><td>60 MB</td></tr>
+          <tr><th scope="row">WordCraft native code</th><td>112 MB</td><td>68 MB</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </figure>
+  <div class="tip" role="tooltip" hidden></div>
+</section>
+
+<section id="fonts">
+  <h2>Font pack</h2>
+  <p>ArtCraft Fonts is an optional 4.3 MB app with faces whose letter widths match Office's fonts: Carlito for Calibri, Caladea for Cambria, and Liberation Sans, Serif and Mono for Arial, Times New Roman and Courier New. It also carries the Noto symbol fonts. Text from Windows documents then takes the same width it had there. Every ArtCraft app signed with the same key picks it up at start.</p>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <ol class="steps">
+    <li><p><strong>Remove the upstream apps first.</strong> The fork is signed with a different key, and Android refuses to update an app across keys. Uninstalling deletes that app's local data, so save your files elsewhere beforehand.</p></li>
+    <li><p><strong>Download the APKs</strong> from <a href="https://github.com/LeanFoundry/artcraft-android/releases">Releases</a>: the Office apps you use, ArtCraft SharePoint, and optionally ArtCraft Fonts.</p></li>
+    <li><p><strong>Allow installs from your browser or file manager</strong> when Android asks, then open each APK.</p></li>
+    <li><p><strong>Add your company's settings file.</strong> Your IT admin gives you <code>com.artcraft.sharepoint.json</code>. Put it in <code>ArtCraft/SharePoint/</code> on internal storage.</p></li>
+    <li><p><strong>Sign in</strong> from ArtCraft SharePoint, then open a file through the file picker in DeckCraft, WordCraft or GridCraft.</p></li>
+  </ol>
+</section>
+
+<section id="admins">
+  <h2>For IT admins</h2>
+  <p>ArtCraft SharePoint is a public client: it has no secret, and one APK works with any tenant. Your tenant's app registration decides who can sign in and what they can reach.</p>
+  <ol class="steps">
+    <li><p><strong>Register an app</strong> in Microsoft Entra ID (single tenant), or reuse one you already have.</p></li>
+    <li><p><strong>Add an Android platform</strong> with package name <code>com.artcraft.sharepoint</code> and the signature hash of the release key:</p>
+      <pre><code>tRBX6bhPR3xMO7EluZJhHS3ur88=</code></pre>
+      <p>Entra builds the redirect URI from both. If you sign your own build, use your key's hash instead.</p></li>
+    <li><p><strong>Add delegated Microsoft Graph permissions</strong> <code>Files.ReadWrite.All</code> and <code>Sites.Read.All</code>, and grant admin consent if your tenant requires it.</p></li>
+    <li><p><strong>Give users a settings file</strong> named <code>com.artcraft.sharepoint.json</code>, with the IDs from the app's overview page:</p>
+      <pre><code>{ "client_id": "&lt;Application (client) ID&gt;", "tenant_id": "&lt;Directory (tenant) ID&gt;" }</code></pre>
+      <p>Neither ID is a secret.</p></li>
+  </ol>
+</section>
+
+<section id="build">
+  <h2>Build from source</h2>
+  <p>Requirements and every app's build flag are in the <a href="https://github.com/LeanFoundry/artcraft-android/blob/main/UPSTREAM-README.md#build-from-source">upstream README</a>. The fork adds two builds and a way to sign with your own key:</p>
+<pre><code>export ARTCRAFT_KEYSTORE_FILE=/path/to/key.p12 \
+       ARTCRAFT_KEYSTORE_PASSWORD_FILE=/path/to/key.password \
+       ARTCRAFT_KEY_ALIAS=mykey
+
+bash build.sh -deckcraft      # output/deckcraft-&lt;version&gt;.apk
+bash build-sharepoint.sh      # output/artcraft-sharepoint-&lt;version&gt;.apk
+bash build-fontpack.sh        # the font pack</code></pre>
+  <p>Sign all three with the same key. Local release builds use thin LTO over four codegen units, which keeps WordCraft under 5.3 GB on an 8 GB machine, and are numbered <code>&lt;upstream&gt;.&lt;n&gt;</code> so each installs over the last. Release builds on GitHub Actions use fat LTO over one codegen unit.</p>
+</section>
+
+<section id="upstream">
+  <h2>Upstream and license</h2>
+  <p>The apps, their Android adaptations and most of this repository come from <a href="https://github.com/MostafaXS1/artcraft-android">MostafaXS1/artcraft-android</a> and its contributors; see the <a href="https://github.com/LeanFoundry/artcraft-android/blob/main/UPSTREAM-README.md">upstream README</a>. This fork follows upstream's <code>main</code> and offers general fixes back as pull requests.</p>
+  <p>MIT licensed, as upstream. Neither project is affiliated with or endorsed by ArtCraft / Storytold or Microsoft.</p>
+</section>
+
+<footer>
+  <p><a href="https://github.com/LeanFoundry/artcraft-android">LeanFoundry/artcraft-android</a> on GitHub</p>
+</footer>
+</main>
+
+<script src="site.js"></script>
+</body>
+</html>
