@@ -118,7 +118,7 @@
         </div>
       </div>
     </div>
-    <figcaption id="sizes-cap">Measured on local builds in December 2026, before CI's fat-LTO builds. GridCraft also drops the embedded fonts.</figcaption>
+    <figcaption id="sizes-cap">Measured on local builds in December 2026, before the GitHub Actions release builds. GridCraft also drops the embedded fonts.</figcaption>
     <details class="table-view">
       <summary>Show as a table</summary>
       <table>
@@ -174,7 +174,7 @@
 bash build.sh -deckcraft      # output/deckcraft-&lt;version&gt;.apk
 bash build-sharepoint.sh      # output/artcraft-sharepoint-&lt;version&gt;.apk
 bash build-fontpack.sh        # the font pack</code></pre>
-  <p>Sign all three with the same key. Local release builds use thin LTO over four codegen units, which keeps WordCraft under 5.3 GB on an 8 GB machine, and are numbered <code>&lt;upstream&gt;.&lt;n&gt;</code> so each installs over the last. Release builds on GitHub Actions use fat LTO over one codegen unit.</p>
+  <p>Sign all three with the same key. Local release builds use thin LTO over four codegen units, which keeps WordCraft under 5.3 GB on an 8 GB machine, and are numbered <code>&lt;upstream&gt;.&lt;n&gt;</code> so each installs over the last. Release builds on GitHub Actions use fat LTO over one codegen unit, except WordCraft, whose fat-LTO link runs out of the runner's memory; it uses thin LTO.</p>
 </section>
 
 <section id="upstream">
