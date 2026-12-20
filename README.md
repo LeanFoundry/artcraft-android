@@ -12,6 +12,7 @@ Neither this fork nor upstream is affiliated with, or endorsed by, ArtCraft / St
 
 **ArtCraft SharePoint** (`com.artcraft.sharepoint`) is a separate, optional app. It adds SharePoint sites and libraries to Android's file picker, so any ArtCraft app can open a SharePoint file and save it back.
 
+- The SharePoint root has three folders, as on SharePoint's Sites page: Favorites (followed sites), Recent sites and All sites. Android's own "Recent" picker view lists only on-device files, so SharePoint files don't appear there.
 - Sign-in uses Microsoft's MSAL, so the tenant's own sign-in rules (MFA, Conditional Access) apply. Files move through Microsoft Graph (`Files.ReadWrite.All`, `Sites.Read.All`).
 - Office "Open in app" links work: `ms-powerpoint:` opens DeckCraft, `ms-word:` WordCraft and `ms-excel:` GridCraft. So do shared SharePoint links and the account screen's "Open copied link".
 - A save is refused if the file changed on SharePoint since it was opened. The app then offers to overwrite the file, once per opened copy.
