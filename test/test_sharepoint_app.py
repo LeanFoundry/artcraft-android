@@ -79,6 +79,51 @@ public class Harness {
 }
 """
 
+LISTINGS_HARNESS = r"""
+package com.artcraft.sharepoint;
+
+import java.util.ArrayDeque;
+
+public class Harness {
+    static ArrayDeque<Runnable> queue = new ArrayDeque<>();
+    static long now = 1000;
+    static int changed = 0;
+    static String next = "A";
+
+    static String show(SharePointListings<String> l) {
+        SharePointListings.Listing<String> got = l.get("k", () -> {
+            if (next == null) throw new java.io.IOException("offline");
+            return next;
+        }, () -> changed++);
+        return got.rows + "/" + got.loading + "/" + (got.error == null ? "-" : got.error.getMessage())
+                + "/q" + queue.size() + "/c" + changed;
+    }
+
+    public static void main(String[] args) {
+        SharePointListings<String> l = new SharePointListings<>(queue::add, 5000, () -> now);
+        StringBuilder out = new StringBuilder();
+        out.append(show(l)).append(' ');            // first open: answers at once, fetch queued
+        out.append(show(l)).append(' ');            // asked again while loading: no second fetch
+        queue.poll().run();
+        out.append(show(l)).append(' ');            // fetched: rows, fresh, nothing queued
+        now += 5000; next = "B";
+        out.append(show(l)).append(' ');            // stale: old rows at once, refetch queued
+        queue.poll().run();
+        out.append(show(l)).append(' ');
+        now += 5000; next = null;
+        show(l); queue.poll().run();
+        out.append(show(l)).append(' ');            // failed: the error once, rows kept, no retry yet
+        next = "C";
+        out.append(show(l)).append(' ');            // asked again (pull to refresh): retries
+        queue.poll().run();
+        out.append(show(l)).append(' ');            // fresh again
+        l.invalidate("k");
+        out.append(show(l));                        // pull to refresh within the fresh time: refetches
+        System.out.println(out);
+    }
+}
+"""
+
 
 def run_java(test, sources, harness_package_dir, harness):
     """Compile `sources` plus the harness and run it; its stdout lines."""
@@ -109,6 +154,22 @@ class TestSharePointApp(unittest.TestCase):
         self.assertRegex(lines[2], r'^not set up: .* has no "tenant_id"')
         self.assertRegex(lines[3], r'^not set up: .*: client_id "not-a-guid" is not a GUID\.$')
         self.assertRegex(lines[4], r'^not set up: .* has no "client_id"')
+
+    def test_picker_gets_listings_at_once_and_a_reload_when_graph_answers(self):
+        lines = run_java(self, [JAVA / "SharePointListings.java"], "com/artcraft/sharepoint", LISTINGS_HARNESS)
+        self.assertEqual(lines, [" ".join([
+            "null/true/-/q1/c0", "null/true/-/q1/c0", "A/false/-/q0/c1", "A/true/-/q1/c1",
+            "B/false/-/q0/c2", "B/false/offline/q0/c3", "B/true/-/q1/c3", "C/false/-/q0/c4", "C/true/-/q1/c4"])])
+
+    def test_root_lists_favorite_recent_and_all_sites_like_sharepoints_sites_page(self):
+        provider = (JAVA / "SharePointProvider.java").read_text()
+        home = provider[provider.index("if (HOME.equals(parentDocumentId)) {"):provider.index('} else if (parentDocumentId.startsWith("site:")) {')]
+        for folder in ('"sites:followed", "Favorites"', '"sites:recent", "Recent sites"', '"sites:all", "All sites"'):
+            self.assertIn(folder, home)
+        self.assertIn('"/me/followedSites?$select=id,displayName"', provider)
+        self.assertIn("/me/insights/used?$filter=ResourceVisualization/Type%20eq%20'spsite'", provider)
+        self.assertIn('"/sites?search=*&$select=id,displayName"', provider)
+        self.assertNotIn("SPDIAG", provider)
 
     def test_office_app_deletes_old_and_signed_out_copies_only(self):
         lines = run_java(self, [ROOT / "templates" / "android" / "SharePointCopies.java"], "", COPIES_HARNESS)

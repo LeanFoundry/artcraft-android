@@ -31,7 +31,8 @@ import java.time.Instant;
 /**
  * SharePoint as a source in the system file picker (DocumentsUI), through Microsoft Graph.
  *
- * <p>Document IDs: {@code home} (followed sites), {@code site:<siteId>} (its document
+ * <p>Document IDs: {@code home} (the three site folders), {@code sites:followed},
+ * {@code sites:recent} and {@code sites:all} (those folders), {@code site:<siteId>} (its document
  * libraries), {@code item:<driveId>:<itemId>} (a folder or file), and
  * {@code new:<driveId>:<parentItemId>:<name>} for a file the picker's Save dialog created that
  * does not exist on SharePoint until the app's first save commits it.</p>
@@ -49,6 +50,8 @@ public class SharePointProvider extends DocumentsProvider {
     /** Downloads untouched for this long are deleted. */
     private static final long KEEP_COPIES_MS = 7L * 24 * 60 * 60 * 1000;
     private static final String HOME = "home";
+    private static final java.util.Map<String, String> SITE_FOLDERS = java.util.Map.of(
+            "sites:followed", "Favorites", "sites:recent", "Recent sites", "sites:all", "All sites");
     private static final String ITEM_SELECT =
             "?$select=id,name,size,lastModifiedDateTime,folder,file,eTag";
 
@@ -56,6 +59,12 @@ public class SharePointProvider extends DocumentsProvider {
             Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
             Root.COLUMN_DOCUMENT_ID, Root.COLUMN_ICON,
     };
+    /**
+     * Graph listings, fetched off the picker's thread. Rows stay fresh for a minute: the picker
+     * re-reads a folder a few seconds after each fetch, and a shorter time refetched in a loop.
+     */
+    private final SharePointListings<java.util.List<Object[]>> listings = new SharePointListings<>(
+            java.util.concurrent.Executors.newFixedThreadPool(3), 60_000, System::currentTimeMillis);
     private static final String[] DOCUMENT_PROJECTION = {
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_MIME_TYPE, Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS, Document.COLUMN_SIZE,
@@ -88,6 +97,11 @@ public class SharePointProvider extends DocumentsProvider {
         MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
         if (HOME.equals(documentId)) {
             addDir(result, HOME, "SharePoint", 0);
+            return result;
+        }
+        String folder = SITE_FOLDERS.get(documentId);
+        if (folder != null) {
+            addDir(result, documentId, folder, 0);
             return result;
         }
         String[] parts = documentId.split(":", 4);
@@ -126,22 +140,29 @@ public class SharePointProvider extends DocumentsProvider {
     @Override
     public Cursor queryChildDocuments(String parentDocumentId, String[] projection, String sortOrder)
             throws FileNotFoundException {
-        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
-        SharePointGraph graph = graph();
-        try {
+        Uri uri = DocumentsContract.buildChildDocumentsUri(SharePointAuth.AUTHORITY, parentDocumentId);
+        return listing("children:" + parentDocumentId, uri, projection, result -> {
+            SharePointGraph graph = graph();
             if (HOME.equals(parentDocumentId)) {
+                // As SharePoint's Sites page: favorites, recent and (search aside) every site.
+                addDir(result, "sites:followed", "Favorites", 0);
+                addDir(result, "sites:recent", "Recent sites", 0);
+                addDir(result, "sites:all", "All sites", 0);
+            } else if (parentDocumentId.equals("sites:followed")) {
                 // Followed sites live on the user's OneDrive personal site; without one (no
-                // license, or provisioning disabled) Graph answers 403. List every site the
-                // user can reach instead, as when they follow none.
-                java.util.List<JSONObject> sites;
-                try {
-                    sites = graph.list("/me/followedSites?$select=id,displayName");
-                } catch (SharePointGraph.GraphException e) {
-                    Log.i(TAG, "Followed sites unavailable, listing all sites", e);
-                    sites = java.util.Collections.emptyList();
+                // license, or provisioning disabled) Graph answers 403.
+                for (JSONObject site : graph.list("/me/followedSites?$select=id,displayName")) {
+                    addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
                 }
-                if (sites.isEmpty()) sites = graph.list("/sites?search=*&$select=id,displayName");
-                for (JSONObject site : sites) {
+            } else if (parentDocumentId.equals("sites:recent")) {
+                // Sites the user used lately, as Microsoft ranks them; the reference is "sites/<id>".
+                for (JSONObject used : graph.list("/me/insights/used?$filter=ResourceVisualization/Type%20eq%20'spsite'")) {
+                    String id = used.optJSONObject("resourceReference").optString("id");
+                    addDir(result, "site:" + id.substring(id.indexOf('/') + 1),
+                            used.optJSONObject("resourceVisualization").optString("title"), 0);
+                }
+            } else if (parentDocumentId.equals("sites:all")) {
+                for (JSONObject site : graph.list("/sites?search=*&$select=id,displayName")) {
                     addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
                 }
             } else if (parentDocumentId.startsWith("site:")) {
@@ -156,34 +177,45 @@ public class SharePointProvider extends DocumentsProvider {
                     addItem(result, "item:" + parts[1] + ":" + item.optString("id"), parts[1], item);
                 }
             }
-        } catch (Exception e) {
-            throw notFound(e);
-        }
-        return result;
+        });
+    }
+
+    /** Pull to refresh: the folder's next listing fetches again. */
+    @Override
+    public boolean refresh(Uri uri, Bundle extras, CancellationSignal signal) {
+        String documentId = DocumentsContract.getDocumentId(uri);
+        listings.invalidate("children:" + documentId);
+        getContext().getContentResolver().notifyChange(
+                DocumentsContract.buildChildDocumentsUri(SharePointAuth.AUTHORITY, documentId), null);
+        return true;
     }
 
     /** Root search finds sites by name, including sites the user does not follow. */
     @Override
     public Cursor querySearchDocuments(String rootId, String query, String[] projection)
             throws FileNotFoundException {
-        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
-        try {
+        Uri uri = DocumentsContract.buildSearchDocumentsUri(SharePointAuth.AUTHORITY, rootId, query);
+        return listing("search:" + query, uri, projection, result -> {
             for (JSONObject site : graph().list("/sites?search=" + URLEncoder.encode(query, "UTF-8")
                     + "&$select=id,displayName")) {
                 addDir(result, "site:" + site.optString("id"), site.optString("displayName"), 0);
             }
-        } catch (Exception e) {
-            throw notFound(e);
-        }
-        return result;
+        });
     }
 
     /** The user's recent files; empty when signed out, so the picker's Recents view stays usable. */
     @Override
-    public Cursor queryRecentDocuments(String rootId, String[] projection) {
-        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+    public Cursor queryRecentDocuments(String rootId, String[] projection) throws FileNotFoundException {
         try {
-            if (SharePointAuth.account(getContext()) == null) return result;
+            if (SharePointAuth.account(getContext()) == null) {
+                return new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Recent SharePoint files unavailable", e);
+            return new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        }
+        Uri uri = DocumentsContract.buildRecentDocumentsUri(SharePointAuth.AUTHORITY, rootId);
+        return listing("recent", uri, projection, result -> {
             for (JSONObject entry : graph().list("/me/drive/recent")) {
                 JSONObject item = entry.optJSONObject("remoteItem");
                 if (item == null) item = entry;
@@ -192,9 +224,50 @@ public class SharePointProvider extends DocumentsProvider {
                 String drive = parent.optString("driveId");
                 addItem(result, "item:" + drive + ":" + item.optString("id"), drive, item);
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Recent SharePoint files unavailable", e);
+        });
+    }
+
+    private interface Rows {
+        void fill(MatrixCursor result) throws Exception;
+    }
+
+    /**
+     * What {@link #listings} has for {@code key}, at once: the picker shows it with a spinner
+     * while Graph answers, then queries again when {@code uri} changes.
+     */
+    private Cursor listing(String key, Uri uri, String[] projection, Rows rows) {
+        android.content.ContentResolver resolver = getContext().getContentResolver();
+        SharePointListings.Listing<java.util.List<Object[]>> got = listings.get(key, () -> {
+            MatrixCursor fetched = new MatrixCursor(DOCUMENT_PROJECTION);
+            rows.fill(fetched);
+            java.util.List<Object[]> copy = new java.util.ArrayList<>();
+            while (fetched.moveToNext()) {
+                Object[] row = new Object[DOCUMENT_PROJECTION.length];
+                for (int i = 0; i < row.length; i++) {
+                    int type = fetched.getType(i);
+                    row[i] = type == Cursor.FIELD_TYPE_NULL ? null
+                            : type == Cursor.FIELD_TYPE_INTEGER ? (Object) fetched.getLong(i) : fetched.getString(i);
+                }
+                copy.add(row);
+            }
+            return copy;
+        }, () -> resolver.notifyChange(uri, null));
+        if (got.error instanceof AuthenticationRequiredException) throw (AuthenticationRequiredException) got.error;
+        MatrixCursor result = new MatrixCursor(projection != null ? projection : DOCUMENT_PROJECTION);
+        if (got.rows != null) {
+            for (Object[] row : got.rows) {
+                MatrixCursor.RowBuilder builder = result.newRow();
+                for (int i = 0; i < row.length; i++) builder.add(DOCUMENT_PROJECTION[i], row[i]);
+            }
         }
+        Bundle extras = new Bundle();
+        extras.putBoolean(DocumentsContract.EXTRA_LOADING, got.loading);
+        if (got.error != null) {
+            Log.w(TAG, "SharePoint listing " + key + " failed", got.error);
+            extras.putString(DocumentsContract.EXTRA_ERROR, got.error.getMessage());
+        }
+        result.setExtras(extras);
+        result.setNotificationUri(resolver, uri);
         return result;
     }
 
