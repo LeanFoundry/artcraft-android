@@ -70,6 +70,19 @@ class TestToolchain(unittest.TestCase):
             text = fh.read()
         self.assertIn("Signer #1|V[0-9.]+ Signer:", text)
 
+    def test_ci_builds_the_sharepoint_app_and_font_pack(self):
+        # They must carry the apps' key, so the job restores the same keystore before building,
+        # and the bundle waits for it and fails a release without them.
+        workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text()
+        start = workflow.index("\n  build-extras:")
+        job = workflow[start : workflow.index("\n  bundle:")]
+        self.assertLess(job.index("base64 -d > keys/artcraft-builder.jks"), job.index("bash build-sharepoint.sh"))
+        self.assertIn("bash build-fontpack.sh", job)
+        self.assertIn("path: output/artcraft-*.apk", job)
+        bundle = workflow[workflow.index("\n  bundle:") :]
+        self.assertIn("needs: [prepare, build, build-launcher, build-extras]", bundle)
+        self.assertIn('EXTRAS_RESULT" != "success"', bundle)
+
 
 if __name__ == "__main__":
     unittest.main()
