@@ -50,6 +50,7 @@ nav a { color: var(--muted); text-decoration: none; display: block; padding: .15
 nav a:hover, nav a[aria-current="true"] { color: var(--ink); }
 nav a[aria-current="true"] { font-weight: 600; }
 .brand { color: var(--ink); font-weight: 700; font-stretch: 80%; font-size: 1.25rem; line-height: 1.15; margin-bottom: 1.5rem; }
+.org { margin-bottom: .5rem; font-size: .9rem; }
 .brand span { display: block; font-weight: 400; font-stretch: 100%; font-size: .9rem; color: var(--muted); }
 .nav-foot { margin-top: 2rem; font-size: .9rem; }
 .nav-toggle {
